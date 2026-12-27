@@ -511,6 +511,11 @@ namespace winrt::TerminalApp::implementation
 
         _ApplySidebarFilterSettings();
 
+        // Re-evaluate which edge the rail docks to after a settings reload;
+        // a sidebarSide change takes full effect on the next layout reshape
+        // (or immediately via the titlebar flip button).
+        _UpdateRailOnRightFlag();
+
         // Upon settings update we reload the system settings for scrolling as well.
         // TODO: consider reloading this value periodically.
         _systemRowsToScroll = _ReadSystemRowsToScroll();
@@ -628,6 +633,7 @@ namespace winrt::TerminalApp::implementation
 
         const auto language = _ResolveEffectiveLanguage(_settings.GlobalSettings());
         _isRightToLeft = ::Microsoft::Terminal::RtlHelper::IsRtlLocale(language);
+        _UpdateRailOnRightFlag();
         const auto flowDirection = _isRightToLeft ? FlowDirection::RightToLeft : FlowDirection::LeftToRight;
         _tabRow.FlowDirection(flowDirection);
         _tabStrip.FlowDirection(flowDirection);
@@ -6291,12 +6297,25 @@ namespace winrt::TerminalApp::implementation
         }
     }
 
+    // Which visual edge the vertical rail occupies: the sidebarSide setting
+    // XOR the RTL locale mirroring (RTL flips the grid's rendering, so
+    // "right" in RTL means the setting's "left").
+    bool TerminalPage::_RailOnRight() const noexcept
+    {
+        return (_settings.GlobalSettings().SidebarSide() == SidebarSide::Right) != _isRightToLeft;
+    }
+
+    void TerminalPage::_UpdateRailOnRightFlag()
+    {
+        _railOnRight = _RailOnRight();
+    }
+
     void TerminalPage::_SetVerticalRailColumnWidth(const double width)
     {
         const auto railLength = GridLengthHelper::FromValueAndType(width, GridUnitType::Pixel);
         const auto contentLength = GridLengthHelper::FromValueAndType(1, GridUnitType::Star);
-        VerticalRailColumn().Width(_isRightToLeft ? contentLength : railLength);
-        TrailingColumn().Width(_isRightToLeft ? railLength : contentLength);
+        VerticalRailColumn().Width(_railOnRight ? contentLength : railLength);
+        TrailingColumn().Width(_railOnRight ? railLength : contentLength);
     }
 
     // Spec A §5.1: give the vertical rail its column width and re-anchor
@@ -6317,8 +6336,8 @@ namespace winrt::TerminalApp::implementation
             _verticalRailWidth = std::clamp(persistedWidth, railMin, railMax);
         }
         _SetVerticalRailColumnWidth(_verticalRailWidth);
-        const uint32_t railColumn = _isRightToLeft ? 1 : 0;
-        const uint32_t contentColumn = _isRightToLeft ? 0 : 1;
+        const uint32_t railColumn = _railOnRight ? 1 : 0;
+        const uint32_t contentColumn = _railOnRight ? 0 : 1;
 
         Grid::SetRow(_tabStrip, 0);
         Grid::SetRowSpan(_tabStrip, 4);
@@ -6786,9 +6805,9 @@ namespace winrt::TerminalApp::implementation
         }
 
         constexpr double half = 4.0;
-        _verticalRailSplitter.HorizontalAlignment(_isRightToLeft ? HorizontalAlignment::Right : HorizontalAlignment::Left);
-        _verticalRailSplitter.Margin(_isRightToLeft ? Thickness{ 0, 0, -half, 0 } : Thickness{ -half, 0, 0, 0 });
-        Grid::SetColumn(_verticalRailSplitter, _isRightToLeft ? 0 : 1);
+        _verticalRailSplitter.HorizontalAlignment(_railOnRight ? HorizontalAlignment::Right : HorizontalAlignment::Left);
+        _verticalRailSplitter.Margin(_railOnRight ? Thickness{ 0, 0, -half, 0 } : Thickness{ -half, 0, 0, 0 });
+        Grid::SetColumn(_verticalRailSplitter, _railOnRight ? 0 : 1);
         Grid::SetRow(_verticalRailSplitter, 0);
         Grid::SetRowSpan(_verticalRailSplitter, 4);
     }
@@ -8570,7 +8589,7 @@ namespace winrt::TerminalApp::implementation
         }
         const auto point = e.GetCurrentPoint(Root()).Position();
         auto delta = static_cast<double>(point.X - _railSplitterStartPointer.X);
-        if (_isRightToLeft)
+        if (_railOnRight)
         {
             delta = -delta;
         }
@@ -9184,7 +9203,7 @@ namespace winrt::TerminalApp::implementation
             }
             const auto firstTabBounds = firstTab.TransformToVisual(target.Parent().as<UIElement>()).TransformBounds(Windows::Foundation::Rect{ 0, 0, static_cast<float>(firstTab.ActualWidth()), static_cast<float>(firstTab.ActualHeight()) });
             Media::TranslateTransform position;
-            position.X(_isRightToLeft ? firstTabBounds.X + firstTabBounds.Width - target.ActualWidth() : firstTabBounds.X);
+            position.X(_railOnRight ? firstTabBounds.X + firstTabBounds.Width - target.ActualWidth() : firstTabBounds.X);
             position.Y(firstTabBounds.Y + firstTabBounds.Height - target.ActualHeight());
             target.RenderTransform(position);
         }

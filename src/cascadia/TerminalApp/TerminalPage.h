@@ -358,6 +358,13 @@ namespace winrt::TerminalApp::implementation
         TerminalApp::TabStrip _tabStrip{ nullptr };
         bool _isVerticalLayout{ false };
         bool _isRightToLeft{ false };
+
+        // Cached result of _RailOnRight(): which visual edge the vertical tab
+        // rail actually occupies, after combining the sidebarSide setting with
+        // the RTL locale mirroring. Refreshed on settings (re)load / side flip.
+        bool _railOnRight{ false };
+        bool _RailOnRight() const noexcept;
+        void _UpdateRailOnRightFlag();
         bool _changingTabLayout{ false };
         bool _hasTitlebarHost{ false };
         bool _verticalTitlebarKeyHandlerInstalled{ false };
