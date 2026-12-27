@@ -174,6 +174,16 @@ namespace winrt::TerminalApp::implementation
         // original orientation.
         bool RestoreStashedAgentPane(winrt::Microsoft::Terminal::Settings::Model::SplitDirection direction);
         bool HasStashedAgentPane() const;
+
+        // agentrail secondary terminal: per-tab bottom pane tracking. The
+        // pane is created by TerminalPage via SplitPaneAtRoot(Down) and
+        // remembered weakly — a user-initiated pane close invalidates the
+        // weak_ptr (or removes the pane from the tree) automatically.
+        std::shared_ptr<Pane> FindSecondaryPane() const;
+        bool IsSecondaryPaneOpen() const;
+        void SetSecondaryPane(std::shared_ptr<Pane> pane);
+        void StashSecondaryPane();
+        bool RestoreSecondaryPane();
         void SuppressAgentPrewarm() noexcept { _agentPrewarmSuppressed = true; }
         void AllowAgentPrewarm() noexcept { _agentPrewarmSuppressed = false; }
         bool AgentPrewarmSuppressed() const noexcept { return _agentPrewarmSuppressed; }
@@ -365,6 +375,9 @@ namespace winrt::TerminalApp::implementation
         std::optional<winrt::guid> _agentChipOverride{};
 
         std::optional<winrt::hstring> _agentPanePositionOverride{};
+        // agentrail secondary terminal: weak back-pointer to this tab's
+        // bottom secondary pane (see FindSecondaryPane).
+        std::weak_ptr<Pane> _secondaryPane;
 
         // Per-tab agent override (runtime-only). Empty id = follow global.
         winrt::hstring _agentIdOverride{};

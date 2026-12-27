@@ -3343,6 +3343,150 @@ namespace winrt::TerminalApp::implementation
         return true;
     }
 
+    // agentrail secondary terminal: return the remembered secondary pane if
+    // it is still attached to this tab's pane tree. A user-initiated pane
+    // close either invalidates the weak_ptr or removes the pane from the
+    // tree — both make this return nullptr, so no explicit cleanup needed.
+    std::shared_ptr<Pane> Tab::FindSecondaryPane() const
+    {
+        const auto pane = _secondaryPane.lock();
+        if (!pane || !_rootPane)
+        {
+            return nullptr;
+        }
+        const auto found = _rootPane->WalkTree([&pane](const std::shared_ptr<Pane>& p) -> std::shared_ptr<Pane> {
+            return (p == pane) ? p : nullptr;
+        });
+        return (found == pane) ? pane : nullptr;
+    }
+
+    bool Tab::IsSecondaryPaneOpen() const
+    {
+        const auto pane = FindSecondaryPane();
+        return pane && !pane->IsHidden();
+    }
+
+    void Tab::SetSecondaryPane(std::shared_ptr<Pane> pane)
+    {
+        ASSERT_UI_THREAD();
+        _secondaryPane = std::move(pane);
+    }
+
+    // Hide the secondary pane without detaching it from the tree (the
+    // connection stays alive); mirror of StashAgentPane with generic
+    // terminal-pane focus restoration.
+    void Tab::StashSecondaryPane()
+    {
+        ASSERT_UI_THREAD();
+        const auto pane = FindSecondaryPane();
+        if (!pane || pane->IsHidden())
+        {
+            return;
+        }
+        const auto parent = _rootPane->_FindParentOfPane(pane);
+        if (!parent)
+        {
+            return;
+        }
+        // Hiding the focused element can clear the tab's focus state.
+        const auto wasFocused = IsFocused();
+        parent->HidePane(pane);
+        _UpdateConnectionClosedState();
+        PaneProjectionChanged.raise();
+        const auto sibling = (parent->_firstChild == pane) ? parent->_secondChild : parent->_firstChild;
+        std::shared_ptr<Pane> focusTarget = sibling ? sibling->GetActivePane() : nullptr;
+        if (!focusTarget && sibling)
+        {
+            focusTarget = sibling->_FindPane([](const auto& p) { return p->_IsLeaf(); });
+        }
+        if (focusTarget)
+        {
+            if (wasFocused)
+            {
+                _rootPane->FocusPane(focusTarget);
+            }
+            // This clears/sets _lastActive and updates MRU without synthesizing input focus.
+            _UpdateActivePane(focusTarget);
+            // Defer the actual XAML Focus to a low-priority dispatcher tick
+            // (see RestoreStashedAgentPane — synchronous Programmatic focus
+            // drops silently on a just-re-parented element).
+            if (wasFocused)
+            {
+                if (const auto termPane = focusTarget->GetContent().try_as<winrt::TerminalApp::TerminalPaneContent>())
+                {
+                    if (const auto termControl = termPane.GetTermControl())
+                    {
+                        auto dispatcher = DispatcherQueue::GetForCurrentThread();
+                        if (dispatcher)
+                        {
+                            auto weakControl = winrt::make_weak(termControl);
+                            const auto tabContent = Content();
+                            const auto xamlRoot = tabContent ? tabContent.XamlRoot() : nullptr;
+                            const auto focusedElement = xamlRoot ? WUX::Input::FocusManager::GetFocusedElement(xamlRoot) : nullptr;
+                            dispatcher.TryEnqueue(DispatcherQueuePriority::Low, [weakControl, weakThis = get_weak(), xamlRoot, focusedElement]() {
+                                const auto tab = weakThis.get();
+                                const auto ctrl = weakControl.get();
+                                // Layout may clear IsFocused; only restore if actual XAML focus is unchanged.
+                                if (tab && ctrl && xamlRoot && ctrl.IsLoaded() &&
+                                    ctrl.XamlRoot() == xamlRoot &&
+                                    tab->GetActiveTerminalControl() == ctrl &&
+                                    WUX::Input::FocusManager::GetFocusedElement(xamlRoot) == focusedElement)
+                                {
+                                    ctrl.Focus(winrt::Windows::UI::Xaml::FocusState::Programmatic);
+                                }
+                            });
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Re-attach a previously stashed secondary pane (un-hide). Focus the
+    // secondary terminal's TermControl with the deferred-dispatcher pattern
+    // (see RestoreStashedAgentPane — synchronous focus drops on a freshly
+    // re-parented control, leaving all key chords swallowed).
+    bool Tab::RestoreSecondaryPane()
+    {
+        ASSERT_UI_THREAD();
+        const auto pane = FindSecondaryPane();
+        if (!pane || !pane->IsHidden())
+        {
+            return false;
+        }
+        const auto parent = _rootPane->_FindParentOfPane(pane);
+        if (!parent)
+        {
+            return false;
+        }
+        parent->RestorePane(pane);
+        _UpdateConnectionClosedState();
+        PaneProjectionChanged.raise();
+        _rootPane->FocusPane(pane);
+        if (_activePane != pane)
+        {
+            _UpdateActivePane(pane);
+        }
+        if (const auto termPane = pane->GetContent().try_as<winrt::TerminalApp::TerminalPaneContent>())
+        {
+            if (const auto termControl = termPane.GetTermControl())
+            {
+                auto dispatcher = DispatcherQueue::GetForCurrentThread();
+                if (dispatcher)
+                {
+                    auto weakControl = winrt::make_weak(termControl);
+                    dispatcher.TryEnqueue(DispatcherQueuePriority::Low, [weakControl]() {
+                        if (const auto ctrl = weakControl.get())
+                        {
+                            ctrl.Focus(winrt::Windows::UI::Xaml::FocusState::Programmatic);
+                        }
+                    });
+                }
+            }
+        }
+        return true;
+    }
+
     std::vector<Tab::VisiblePaneSnapshot> Tab::GetVisiblePaneSnapshot() const
     {
         std::vector<VisiblePaneSnapshot> result;
