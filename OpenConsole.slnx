@@ -629,40 +629,6 @@
     </Project>
   </Folder>
   <Folder Name="/Terminal/Tests/">
-    <Project Path="src/cascadia/LocalTests_TerminalApp/TerminalApp.LocalTests.vcxproj" Id="ca5cad1a-b11c-4ddb-a4fe-c3afae9b5506">
-      <BuildDependency Project="src/cascadia/TerminalApp/dll/TerminalApp.vcxproj" />
-      <BuildDependency Project="src/cascadia/TerminalApp/TerminalAppLib.vcxproj" />
-      <BuildDependency Project="src/cascadia/TerminalSettingsModel/dll/Microsoft.Terminal.Settings.Model.vcxproj" />
-      <BuildDependency Project="src/cascadia/TerminalSettingsModel/Microsoft.Terminal.Settings.ModelLib.vcxproj" />
-      <Platform Solution="*|Any CPU" Project="Win32" />
-      <Build Solution="*|Any CPU" Project="false" />
-      <Build Solution="AuditMode|ARM64" Project="false" />
-      <Build Solution="AuditMode|x64" Project="false" />
-      <Build Solution="AuditMode|x86" Project="false" />
-      <Build Solution="Fuzzing|ARM64" Project="false" />
-      <Build Solution="Fuzzing|x64" Project="false" />
-      <Build Solution="Fuzzing|x86" Project="false" />
-    </Project>
-    <Project Path="src/cascadia/LocalTests_TerminalApp/TestHostApp/TestHostApp.vcxproj" Id="a021edff-45c8-4dc2-bef7-36e1b3b8cfe8">
-      <BuildDependency Project="src/cascadia/LocalTests_TerminalApp/TerminalApp.LocalTests.vcxproj" />
-      <BuildDependency Project="src/cascadia/TerminalSettingsModel/dll/Microsoft.Terminal.Settings.Model.vcxproj" />
-      <Platform Solution="Debug|Any CPU" Project="Win32" />
-      <Platform Solution="Fuzzing|Any CPU" Project="Win32" />
-      <Platform Solution="Release|Any CPU" Project="Win32" />
-      <Build Solution="*|Any CPU" Project="false" />
-      <Build Solution="AuditMode|ARM64" Project="false" />
-      <Build Solution="AuditMode|x64" Project="false" />
-      <Build Solution="AuditMode|x86" Project="false" />
-      <Build Solution="Fuzzing|ARM64" Project="false" />
-      <Build Solution="Fuzzing|x64" Project="false" />
-      <Build Solution="Fuzzing|x86" Project="false" />
-      <Deploy Solution="Debug|ARM64" />
-      <Deploy Solution="Debug|x64" />
-      <Deploy Solution="Debug|x86" />
-      <Deploy Solution="Release|ARM64" />
-      <Deploy Solution="Release|x64" />
-      <Deploy Solution="Release|x86" />
-    </Project>
     <Project Path="src/cascadia/UnitTests_Control/Control.UnitTests.vcxproj" Id="c323daee-b307-4c7b-ace5-7293cbefcb5b">
       <BuildDependency Project="src/cascadia/TerminalControl/TerminalControlLib.vcxproj" />
       <BuildType Solution="AuditMode|x64" Project="Release" />

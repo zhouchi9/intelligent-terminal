@@ -10,7 +10,6 @@
 #include "AppCommandlineArgs.h"
 #include "TerminalWindow.h"
 #include "ContentManager.h"
-#include "AgentProviderTelemetry.h"
 #include "../inc/AgentPolicy.h"
 
 #include <inc/cppwinrt_utils.h>
@@ -65,7 +64,6 @@ namespace winrt::TerminalApp::implementation
         HRESULT _settingsLoadedResult = S_OK;
         bool _loadedInitialSettings = false;
         bool _usingDefaultSettings = false;
-        ::TerminalApp::AgentProviderTelemetryBaseline _agentProviderTelemetryBaseline;
 
         bool _hasSettingsStartupActions{ false };
         ::TerminalApp::AppCommandlineArgs _settingsAppArgs;

@@ -216,11 +216,7 @@ namespace winrt::TerminalApp::implementation
     void AppLogic::_LogAppCreatedTelemetry() const noexcept
     try
     {
-        namespace Telemetry = Microsoft::Terminal::Settings::Model::implementation::AgentSettingsTelemetry;
         const auto globals = _settings.GlobalSettings();
-        const auto primary = Telemetry::GetProviderSnapshot(globals, true);
-        const auto delegate = Telemetry::GetProviderSnapshot(globals, false);
-        const auto policy = Telemetry::SummarizePolicy(*::Microsoft::Terminal::Settings::Model::AgentPolicy::GetSnapshot());
         const auto state = ApplicationState::SharedInstance();
         const auto rolloutName = state.SidebarRolloutName();
         const auto rolloutAssignment = rolloutName.empty() ? winrt::hstring{ L"NotEnrolled" } : state.SidebarRolloutAssignment();
@@ -230,16 +226,6 @@ namespace winrt::TerminalApp::implementation
             "AppCreated",
             TraceLoggingDescription("Event emitted when the application is started"),
             TraceLoggingBool(globals.ShowTabsInTitlebar(), "TabsInTitlebar"),
-            TraceLoggingString(primary.configured, "PrimaryProvider"),
-            TraceLoggingString(primary.effective, "PrimaryEffectiveProvider"),
-            TraceLoggingUInt32(primary.custom.count, "PrimaryCustomConfiguredCount"),
-            TraceLoggingBool(primary.custom.selectedCommandConfigured, "PrimaryCustomSelectedCommandConfigured"),
-            TraceLoggingString(delegate.configured, "DelegateProvider"),
-            TraceLoggingString(delegate.effective, "DelegateEffectiveProvider"),
-            TraceLoggingUInt32(delegate.custom.count, "DelegateCustomConfiguredCount"),
-            TraceLoggingBool(delegate.custom.selectedCommandConfigured, "DelegateCustomSelectedCommandConfigured"),
-            TraceLoggingString(policy.allowedAgentsCategory, "AllowedAgentsPolicy"),
-            TraceLoggingString(policy.allowCustomAgentsCategory, "AllowCustomAgentsPolicy"),
             TraceLoggingBool(globals.TabLayout() == TabLayout::Vertical, "SidebarEnabled"),
             TraceLoggingString(::TerminalApp::SidebarTelemetry::View(globals.SidebarShowAgentsOnly(), globals.SidebarShowRecentAgentSessions()), "SidebarView"),
             TraceLoggingWideString(rolloutName.c_str(), "SidebarRolloutName"),
@@ -499,15 +485,6 @@ namespace winrt::TerminalApp::implementation
         {
             _usingDefaultSettings = false;
             _settings.LogSettingChanges(true);
-        }
-
-        // Seed from the settings actually applied, including initial-load defaults.
-        // Failed later reloads returned above and must not replace this baseline.
-        const auto globalsForTelemetry = _settings.GlobalSettings();
-        if (const auto previous = _agentProviderTelemetryBaseline.ObserveAppliedSettings(
-                { globalsForTelemetry.AcpAgent(), globalsForTelemetry.DelegateAgent() }))
-        {
-            _settings.LogAgentProviderChanges(previous->primary, previous->delegate);
         }
 
         if (const auto globals = _settings.GlobalSettings();

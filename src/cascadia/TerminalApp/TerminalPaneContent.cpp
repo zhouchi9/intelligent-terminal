@@ -97,10 +97,6 @@ namespace winrt::TerminalApp::implementation
     INewContentArgs TerminalPaneContent::GetNewTerminalArgs(const BuildStartupKind kind) const
     {
         NewTerminalArgs args{};
-        if (_manager)
-        {
-            args.NativeAgentProviderId(winrt::get_self<ContentManager>(_manager)->NativeAgentProviderId(_control.ContentId()));
-        }
         const auto& controlSettings = _control.Settings();
 
         args.Profile(::Microsoft::Console::Utils::GuidToString(_profile.Guid()));
@@ -118,14 +114,7 @@ namespace winrt::TerminalApp::implementation
             args.StartingDirectory(controlSettings.StartingDirectory());
         }
         args.TabTitle(controlSettings.StartingTitle());
-        if (!_usesManagedAgentCommand)
-        {
-            args.Commandline(controlSettings.Commandline());
-        }
-        else
-        {
-            args.NativeAgentProviderId(_managedAgentProviderId);
-        }
+        args.Commandline(controlSettings.Commandline());
         args.SuppressApplicationTitle(controlSettings.SuppressApplicationTitle());
         if (controlSettings.TabColor() || controlSettings.StartingTabColor())
         {
@@ -153,11 +142,6 @@ namespace winrt::TerminalApp::implementation
         {
         case BuildStartupKind::Content:
         case BuildStartupKind::MovePane:
-            if (!_nativeAgentSessionId.empty())
-            {
-                args.NativeAgentSessionId(_nativeAgentSessionId);
-                args.Commandline(L"");
-            }
             // Only fill in the ContentId if absolutely needed. If you fill in a number
             // here (even 0), we'll serialize that number, AND treat that action as an
             // "attach existing" rather than a "create"

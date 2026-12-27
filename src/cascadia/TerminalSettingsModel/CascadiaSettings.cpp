@@ -809,63 +809,13 @@ Model::Profile CascadiaSettings::GetProfileForArgs(const Model::NewTerminalArgs&
 {
     if (newTerminalArgs)
     {
-        // An empty command plus a native provider identifies a managed saved launch.
-        // Do not let a missing generated profile turn that launch into the default shell.
-        const auto savedProvider = newTerminalArgs.NativeAgentProviderId();
-        const auto provider = ::Microsoft::Terminal::Settings::Model::AgentRegistry::CanonicalNativeAgentProviderId(
-            std::wstring_view{ savedProvider });
-        const auto managedRestore = !newTerminalArgs.Profile().empty() && newTerminalArgs.Commandline().empty() &&
-                                    (!newTerminalArgs.NativeAgentSessionId().empty() ||
-                                     ::Microsoft::Terminal::Settings::Model::AgentRegistry::SupportsNativeProfile(provider));
         if (const auto name = newTerminalArgs.Profile(); !name.empty())
         {
             if (auto profile = GetProfileByName(name))
             {
-                if (newTerminalArgs.Commandline().empty() && profile.Orphaned() && !profile.HasCommandline() &&
-                    profile.Source() == ::Microsoft::Terminal::AgentProfiles::Source)
-                {
-                    namespace Registry = ::Microsoft::Terminal::Settings::Model::AgentRegistry;
-                    const auto isBuiltin = [](const std::wstring_view id) {
-                        return std::ranges::any_of(Registry::BuiltinNativeProfileAgents, [&](const auto& agent) { return agent.id == id; });
-                    };
-                    const auto profileId = profile.AgentProfileId();
-                    auto identity = Registry::CanonicalNativeAgentProviderId(std::wstring_view{ profileId });
-                    THROW_HR_IF_MSG(E_INVALIDARG, !profileId.empty() && !isBuiltin(identity),
-                                    "Invalid orphaned native agent identity");
-                    for (const auto& agent : Registry::BuiltinNativeProfileAgents)
-                    {
-                        const auto generatedGuid = ::Microsoft::Terminal::AgentProfiles::GeneratedGuid(agent.id);
-                        if (profile.Guid() == generatedGuid)
-                        {
-                            THROW_HR_IF_MSG(E_INVALIDARG, !identity.empty() && identity != agent.id,
-                                            "Orphaned native agent identity does not match its generated profile");
-                            identity = agent.id;
-                            break;
-                        }
-                    }
-                    THROW_HR_IF_MSG(E_INVALIDARG, !savedProvider.empty() &&
-                                                     (!isBuiltin(provider) || (!identity.empty() && identity != provider)),
-                                    "Saved native agent identity does not match its profile");
-                    if (identity.empty())
-                    {
-                        identity = provider;
-                    }
-                    THROW_HR_IF_MSG(HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND), identity.empty(),
-                                    "Orphaned native agent identity is unavailable");
-                    std::unordered_map<const Profile*, winrt::com_ptr<Profile>> visited;
-                    const auto restored = winrt::get_self<Profile>(profile)->CopyInheritanceGraph(visited);
-                    restored->AgentProfileId(winrt::hstring{ identity });
-                    const auto generated = winrt::make_self<Profile>();
-                    generated->Origin(OriginTag::Generated);
-                    generated->Commandline(winrt::hstring{ std::wstring{ Registry::CliExecutable(identity) } + L".exe" });
-                    restored->AddMostImportantParent(generated);
-                    return *restored;
-                }
                 return profile;
             }
         }
-        THROW_HR_IF_MSG(HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND), managedRestore,
-                       "Saved native agent profile is unavailable");
 
         if (const auto index = newTerminalArgs.ProfileIndex())
         {

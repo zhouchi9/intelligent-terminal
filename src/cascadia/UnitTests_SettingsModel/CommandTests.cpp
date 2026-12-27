@@ -623,7 +623,7 @@ namespace SettingsModelUnitTests
             VERIFY_IS_NOT_NULL(terminalArgs);
             VERIFY_ARE_EQUAL(winrt::hstring{ L"agentStashed" }, terminalArgs.Type());
             VERIFY_ARE_EQUAL(winrt::hstring{ L"C:\\repo" }, terminalArgs.StartingDirectory());
-            VERIFY_IS_TRUE(implementation::NewTerminalArgs::IsAgentPaneType(terminalArgs.Type()));
+            VERIFY_IS_TRUE(terminalArgs.Type() == winrt::hstring{ L"agentStashed" });
 
             // The type has to round-trip through the *action* serializer, not
             // just `NewTerminalArgs::ToJson`. `ContentArgsToJson` treats a

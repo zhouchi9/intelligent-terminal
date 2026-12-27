@@ -538,12 +538,6 @@ namespace winrt::TerminalApp::implementation
         // Hookup the key bindings
         _HookupKeyBindings(_settings.ActionMap());
 
-        Command sessionsCommand;
-        sessionsCommand.ActionAndArgs(ActionAndArgs{ ShortcutAction::OpenAgentSessions, nullptr });
-        const auto sessionsLabel = sessionsCommand.Name();
-        SessionToggleLabel().Text(sessionsLabel);
-        Automation::AutomationProperties::SetName(SessionToggleButton(), sessionsLabel);
-
         _tabContent = this->TabContent();
         _tabRow = this->TabRow();
         _tabView = _tabRow.TabView();
@@ -4881,7 +4875,6 @@ namespace winrt::TerminalApp::implementation
                                      content.GetTermControl() :
                                      nullptr;
 
-        _actionDispatch->DoAction(ActionAndArgs{ ShortcutAction::OpenAgentSessions, nullptr });
         _UpdateBottomBarState();
 
         // Pointer-up can restore focus to the button after the action has
@@ -7132,30 +7125,6 @@ namespace winrt::TerminalApp::implementation
         const auto searchChord = _GetEffectiveKeyBindingForAction(actionMap, ShortcutAction::TabSearch);
         winrt::get_self<implementation::TabStrip>(_tabStrip)->SearchKeyChordText(
             searchChord ? KeyChordSerialization::ToString(searchChord) : winrt::hstring{});
-        for (const auto& [elementName, action] : {
-                 std::pair{ L"AgentsOnlyFilterMenuItem", ShortcutAction::ToggleSidebarAgentsOnly },
-                 std::pair{ L"RecentAgentSessionsFilterMenuItem", ShortcutAction::OpenAgentSessions } })
-        {
-            if (const auto item = _tabStrip.FindName(elementName).try_as<WUX::Controls::ToggleMenuFlyoutItem>())
-            {
-                auto chord = _GetEffectiveKeyBindingForAction(actionMap, action);
-                if (!chord && action == ShortcutAction::OpenAgentSessions)
-                {
-                    chord = _GetEffectiveKeyBindingForAction(actionMap, ShortcutAction::ToggleSidebarRecentAgentSessions);
-                }
-                winrt::hstring shortcut;
-                if (chord)
-                {
-                    const auto key = MapVirtualKeyW(chord.Vkey(), MAPVK_VK_TO_CHAR);
-                    if (key != 0)
-                    {
-                        shortcut = _FormatOverrideShortcutText(chord.Modifiers()) + gsl::narrow_cast<wchar_t>(key);
-                    }
-                }
-                item.KeyboardAcceleratorTextOverride(shortcut);
-                Automation::AutomationProperties::SetAcceleratorKey(item, shortcut);
-            }
-        }
         const auto sidebarChord = _GetEffectiveKeyBindingForAction(actionMap, ShortcutAction::ToggleSidebar);
         const auto sidebarKeyChordText = sidebarChord ?
                                              KeyChordSerialization::ToString(sidebarChord) :
@@ -11921,7 +11890,6 @@ namespace winrt::TerminalApp::implementation
                 }
                 args.Profile(Utils::GuidToString(profileGuid));
                 args.Commandline(commandline);
-                args.NativeAgentProviderId(provider);
                 args.TabTitle(winrt::to_hstring(params.get("title", "").asString()));
                 const auto settings = Settings::TerminalSettings::CreateWithNewTerminalArgs(_settings, args);
                 if (settings.DefaultSettings()->Elevate() && !IsRunningElevated())
@@ -12057,7 +12025,6 @@ namespace winrt::TerminalApp::implementation
             }
             Settings::Model::NewTerminalArgs args;
             args.Profile(Utils::GuidToString(selected.Guid()));
-            args.NativeAgentSessionId(winrt::to_hstring(sessionIdStr));
             args.TabTitle(winrt::to_hstring(params.get("title", "").asString()));
             if (!cwdStr.empty() && Utils::IsValidDirectory(winrt::to_hstring(cwdStr).c_str()))
             {
@@ -13023,9 +12990,7 @@ namespace winrt::TerminalApp::implementation
         const auto action = cmd.ActionAndArgs();
         const auto sidebarNavigation = action.Action() == ShortcutAction::NextSidebarTab ||
                                        action.Action() == ShortcutAction::PrevSidebarTab;
-        const auto sidebarFilter = action.Action() == ShortcutAction::ToggleSidebarAgentsOnly ||
-                                   action.Action() == ShortcutAction::OpenAgentSessions ||
-                                   action.Action() == ShortcutAction::ToggleSidebarRecentAgentSessions;
+        const auto sidebarFilter = false;
         // TabRow forwards KeyUp for legacy commands; navigation already ran on PreviewKeyDown.
         if ((scope == KeyDispatchScope::SidebarNavigation && !sidebarNavigation) ||
             (scope == KeyDispatchScope::SidebarFilters && !sidebarFilter) ||
@@ -13035,7 +13000,6 @@ namespace winrt::TerminalApp::implementation
         }
         const auto handled = (action.Action() == ShortcutAction::ToggleSidebar ||
                               action.Action() == ShortcutAction::SwitchToTab ||
-                              action.Action() == ShortcutAction::OpenAgentSessions ||
                               action.Action() == ShortcutAction::TabSearch || sidebarFilter) ?
                                  _actionDispatch->DoAction(chord, action) :
                                  _actionDispatch->DoAction(action);
@@ -13083,9 +13047,6 @@ namespace winrt::TerminalApp::implementation
                     const auto action = cmd.ActionAndArgs();
                     return (action.Action() == ShortcutAction::ToggleSidebar ||
                             action.Action() == ShortcutAction::SwitchToTab ||
-                            action.Action() == ShortcutAction::ToggleSidebarAgentsOnly ||
-                            action.Action() == ShortcutAction::ToggleSidebarRecentAgentSessions ||
-                            action.Action() == ShortcutAction::OpenAgentSessions ||
                             action.Action() == ShortcutAction::TabSearch) ?
                                _actionDispatch->DoAction(chord, action) :
                                _actionDispatch->DoAction(action);
@@ -16615,10 +16576,6 @@ namespace winrt::TerminalApp::implementation
             _RefreshAgentRestoreIdentity(tab);
         }
         auto actions = tab->BuildStartupActions(BuildStartupKind::Persist, !elevated);
-        if (!elevated)
-        {
-            _StampAgentResumeCommandlines(actions, tab->GetRootPane());
-        }
         return actions;
     }
 
@@ -19269,53 +19226,19 @@ namespace winrt::TerminalApp::implementation
             // Don't need to worry about duplicating or anything - we'll
             // serialize the actual profile's GUID along with the content guid.
             const uint64_t contentId = newTerminalArgs.ContentId();
-            const auto transferId = newTerminalArgs.AgentPaneTransferId();
-            const auto isAgentTransfer = ::Microsoft::Terminal::AgentPaneRestore::IsPaneType(newTerminalArgs.Type());
-            auto transfer = !_receivingContentTransfer && isAgentTransfer && transferId ?
-                                AgentPaneDragStash::Instance().Take(contentId, transferId) :
-                                std::nullopt;
-            winrt::TerminalApp::AgentPaneContent sourceAgent{ nullptr };
-            if (_receivingContentTransfer && isAgentTransfer)
-            {
-                const auto it = _receivingContentTransfer->sourceAgents.find(contentId);
-                THROW_HR_IF(E_INVALIDARG, it == _receivingContentTransfer->sourceAgents.end());
-                sourceAgent = it->second;
-                const auto sourceImpl = winrt::get_self<implementation::AgentPaneContent>(sourceAgent);
-                const auto& sourceTab = _receivingContentTransfer->sourceTab;
-                transfer.emplace();
-                transfer->originalTabId = sourceTab->StableId();
-                transfer->sourceProfileGuid = sourceTab->AgentSourceProfileGuid();
-                transfer->attachDisposition = contentId == _receivingContentTransfer->firstContentId ?
-                                                  AgentPaneDragStash::AttachDisposition::FirstPaneOfNewTab :
-                                                  AgentPaneDragStash::AttachDisposition::ExistingTabSplit;
-                transfer->hidden = sourceTab->FindAgentPane()->IsHidden();
-                transfer->sessionsView = sourceImpl->IsSessionsView();
-                transfer->panePosition = sourceImpl->GetAgentPanePosition();
-                transfer->transferId = sourceImpl->TransferId();
-            }
-            if (isAgentTransfer && !transfer)
-            {
-                _agentPaneLog("agent pane transfer is expired or already claimed content=" + std::to_string(contentId));
-                throw winrt::hresult_error{ E_ILLEGAL_METHOD_CALL, L"The agent pane transfer is no longer available." };
-            }
             const auto& profile = _settings.GetProfileForArgs(newTerminalArgs);
             const auto control = _AttachControlToContent(contentId, newTerminalArgs);
             if (!control)
             {
-                if (transfer || _receivingContentTransfer)
+                if (_receivingContentTransfer)
                 {
-                    _agentPaneLog("agent pane transfer content is unavailable content=" + std::to_string(contentId));
-                    throw winrt::hresult_error{ E_INVALIDARG, L"The moved agent pane is no longer available." };
+                    throw winrt::hresult_error{ E_INVALIDARG, L"The transferred content is no longer available." };
                 }
                 newTerminalArgs.ContentId(0);
                 return _MakeTerminalPane(newTerminalArgs, sourceTab, existingConnection);
             }
             std::shared_ptr<Pane> createdPane;
             auto closeOnFailure = wil::scope_exit([&]() noexcept {
-                if (transfer)
-                {
-                    transfer->lifetime.Close();
-                }
                 try
                 {
                     if (createdPane)
@@ -19332,90 +19255,6 @@ namespace winrt::TerminalApp::implementation
             auto paneContent{ winrt::make<TerminalPaneContent>(profile, _terminalSettingsCache, control, _manager) };
             auto resultPane = std::make_shared<Pane>(paneContent);
             createdPane = resultPane;
-
-            if (transfer)
-            {
-                const winrt::hstring oldTabId{ transfer->originalTabId };
-                const auto sourceProfileGuid = transfer->sourceProfileGuid;
-                const bool firstPaneOfNewTab = transfer->attachDisposition == AgentPaneDragStash::AttachDisposition::FirstPaneOfNewTab;
-                winrt::com_ptr<Tab> focusedTab;
-
-                auto wrapped = _WrapInAgentPaneContent(resultPane);
-                createdPane = wrapped;
-                const auto agentContent = wrapped->GetContent().try_as<winrt::TerminalApp::AgentPaneContent>();
-                THROW_HR_IF(E_UNEXPECTED, !agentContent);
-                const auto impl = winrt::get_self<implementation::AgentPaneContent>(agentContent);
-                if (_receivingContentTransfer)
-                {
-                    impl->CopyRestoreStateFrom(*winrt::get_self<implementation::AgentPaneContent>(sourceAgent));
-                    if (_receivingContentTransfer->restoringKeptTab)
-                    {
-                        impl->CopyLiveStateFrom(*winrt::get_self<implementation::AgentPaneContent>(sourceAgent));
-                    }
-                    _receivingContentTransfer->agents.emplace_back(sourceAgent, agentContent);
-                }
-                else
-                {
-                    impl->AdoptLifetime(std::move(transfer->lifetime));
-                }
-                impl->RestoreHiddenAfterTransfer(transfer->hidden);
-                impl->AwaitingTransferredTabContent(_receivingContentTransfer || firstPaneOfNewTab);
-                wrapped->IsAgentPane(true);
-                agentContent.SetSessionsView(transfer->sessionsView);
-                agentContent.SetAgentPanePosition(winrt::hstring{ transfer->panePosition });
-
-                // A deferred pre-warm can race the serialized SplitPane action.
-                // Retire only that destination-local helper before installing
-                // the live helper carried by the ContentId. When this content
-                // becomes the first pane of a brand-new tab, there is no
-                // destination tab yet, so `_GetFocusedTabImpl()` still refers
-                // to an unrelated tab and must not be used here.
-                if (!firstPaneOfNewTab)
-                {
-                    focusedTab = _GetFocusedTabImpl();
-                    if (!_receivingContentTransfer && focusedTab && focusedTab->FindAgentPane())
-                    {
-                        _NotifyAgentTabReset(focusedTab->StableId());
-                        _TeardownAgentPane(focusedTab);
-                    }
-                }
-
-                _WireAgentPaneEvents(agentContent, winrt::com_ptr<Tab>{ nullptr });
-                if (!_receivingContentTransfer)
-                {
-                    impl->SetTransferSourceTabId(oldTabId);
-                }
-                if (focusedTab)
-                {
-                    if (sourceProfileGuid)
-                    {
-                        focusedTab->AgentSourceProfileGuid(*sourceProfileGuid);
-                    }
-
-                    const auto newTabId = focusedTab->StableId();
-                    if (!_receivingContentTransfer && !oldTabId.empty() && !newTabId.empty() && oldTabId != newTabId)
-                    {
-                        Json::Value params;
-                        params["old_tab_id"] = winrt::to_string(oldTabId);
-                        params["new_tab_id"] = winrt::to_string(newTabId);
-                        params["window_id"] = std::to_string(_WindowProperties.WindowId());
-                        _RaiseProtocolEvent("tab_renamed", params);
-                    }
-                }
-                else
-                {
-                    if (!_receivingContentTransfer)
-                    {
-                        impl->SetPendingRenameFromTabId(oldTabId);
-                    }
-                    impl->SetPendingAgentSourceProfileGuid(sourceProfileGuid);
-                }
-
-                closeOnFailure.release();
-                _agentPaneLog(_receivingContentTransfer ? "_MakeTerminalPane: prepared transferred agent pane" :
-                                                         "_MakeTerminalPane: adopted transferred agent pane");
-                return wrapped;
-            }
 
             closeOnFailure.release();
             return resultPane;
@@ -19453,15 +19292,6 @@ namespace winrt::TerminalApp::implementation
             controlSettings = Settings::TerminalSettings::CreateWithNewTerminalArgs(_settings, newTerminalArgs);
         }
 
-        const auto restoredAgent = !controlSettings.DefaultSettings()->NativeAgentSessionId().empty() ?
-                                       ::Microsoft::Terminal::AgentPaneRestore::ResumeTarget{ std::wstring{ profile.AgentProfileId() }, std::wstring{ controlSettings.DefaultSettings()->NativeAgentSessionId() } } :
-                                   newTerminalArgs ?
-                                       ::Microsoft::Terminal::AgentPaneRestore::ParseResumeCommandline(newTerminalArgs.Commandline()) :
-                                       ::Microsoft::Terminal::AgentPaneRestore::ResumeTarget{};
-        if (newTerminalArgs && newTerminalArgs.NativeAgentProviderId().empty() && !restoredAgent.agent.empty())
-        {
-            newTerminalArgs.NativeAgentProviderId(winrt::hstring{ restoredAgent.agent });
-        }
 
         // Try to handle auto-elevation
         if (_maybeElevate(newTerminalArgs, controlSettings, profile))
@@ -19480,14 +19310,6 @@ namespace winrt::TerminalApp::implementation
         }
         else
         {
-            if (hasSessionId && !restoredAgent.agent.empty())
-            {
-                // A saved resume creates a new shell lifetime, not a reattachment.
-                // Keep its conversation identity without reusing a failed pane's fence.
-                const auto connectionArgs = newTerminalArgs.Copy().as<NewTerminalArgs>();
-                connectionArgs.SessionId(winrt::guid{});
-                controlSettings = Settings::TerminalSettings::CreateWithNewTerminalArgs(_settings, connectionArgs);
-            }
             connection = _CreateConnectionFromSettings(profile, *controlSettings.DefaultSettings(), hasSessionId);
         }
 
@@ -19505,24 +19327,9 @@ namespace winrt::TerminalApp::implementation
             }
         }
 
-        const auto profileAgentId = profile.AgentProfileId();
-        const auto profileProvider = ::Microsoft::Terminal::Settings::Model::AgentRegistry::CanonicalNativeAgentProviderId(
-            std::wstring_view{ profileAgentId });
-        const auto nativeAgentProvider = newTerminalArgs && !newTerminalArgs.NativeAgentProviderId().empty() ?
-                                             newTerminalArgs.NativeAgentProviderId() :
-                                             winrt::hstring{ profileProvider };
-        const auto control = _CreateNewControlAndContent(controlSettings, connection, nativeAgentProvider);
+        const auto control = _CreateNewControlAndContent(controlSettings, connection);
 
-        // Two kinds of pane replay their own history and must not also be
-        // seeded from the saved buffer: one running an agent resume command,
-        // and the agent pane itself, whose helper redraws its whole UI.
-        const auto replaysItsOwnHistory =
-            newTerminalArgs &&
-            (::Microsoft::Terminal::AgentPaneRestore::IsPaneType(newTerminalArgs.Type()) ||
-             !controlSettings.DefaultSettings()->NativeAgentSessionId().empty() ||
-             ::Microsoft::Terminal::AgentPaneRestore::IsResumeCommandline(newTerminalArgs.Commandline()));
-
-        if (hasSessionId && !replaysItsOwnHistory)
+        if (hasSessionId)
         {
             using namespace std::string_view_literals;
 
@@ -19556,31 +19363,6 @@ namespace winrt::TerminalApp::implementation
             original->SetActive();
         }
 
-        // The master may not be listening yet. Retain the binding for independent
-        // master registration and the owning helper's later subscription replay.
-        if (newTerminalArgs && (hasSessionId || !controlSettings.DefaultSettings()->NativeAgentSessionId().empty() || !_settings.GlobalSettings().EffectiveAgentSessionManagementEnabled()))
-        {
-            const auto& target = restoredAgent;
-            if (!target.agent.empty())
-            {
-                _explicitNativeAgentSessions.insert(connection.SessionId());
-                _paneAgentSessions.insert_or_assign(
-                    connection.SessionId(),
-                    _PaneAgentSession{
-                        winrt::hstring{ target.sessionId },
-                        winrt::hstring{ target.agent },
-                        controlSettings.DefaultSettings()->Commandline(),
-                        winrt::hstring{ target.backend },
-                        winrt::hstring{ target.cwd } });
-                _pendingRestoredSessionBindings.insert_or_assign(
-                    connection.SessionId(),
-                    _PendingRestoredSessionBinding{
-                        winrt::hstring{ target.sessionId },
-                        winrt::hstring{ target.agent },
-                        target.cwd.empty() ? controlSettings.DefaultSettings()->StartingDirectory() : winrt::hstring{ target.cwd },
-                        winrt::hstring{ target.backend } });
-            }
-        }
 
         return resultPane;
     }
@@ -20922,32 +20704,6 @@ namespace winrt::TerminalApp::implementation
             return false;
         }
 
-        if (newTerminalArgs.NativeAgentProviderId().empty())
-        {
-            newTerminalArgs.NativeAgentProviderId(winrt::hstring{
-                ::Microsoft::Terminal::Settings::Model::AgentRegistry::CanonicalNativeAgentProviderId(
-                    std::wstring_view{ profile.AgentProfileId() }) });
-        }
-        if (newTerminalArgs.NativeAgentProviderId().empty())
-        {
-            const auto resume = ::Microsoft::Terminal::AgentPaneRestore::ParseResumeCommandline(newTerminalArgs.Commandline());
-            if (!resume.agent.empty())
-            {
-                newTerminalArgs.NativeAgentProviderId(winrt::hstring{ resume.agent });
-            }
-        }
-        if (!newTerminalArgs.NativeAgentProviderId().empty())
-        {
-            namespace Registry = ::Microsoft::Terminal::Settings::Model::AgentRegistry;
-            namespace Policy = ::Microsoft::Terminal::Settings::Model::AgentPolicy;
-            const auto provider = newTerminalArgs.NativeAgentProviderId();
-            const auto id = Registry::CanonicalNativeAgentProviderId(std::wstring_view{ provider });
-            THROW_HR_IF(E_INVALIDARG, id.empty());
-            Policy::Reload();
-            THROW_HR_IF(E_ACCESSDENIED, !Registry::IsNativeAgentProviderAllowed(id, *Policy::_GetSnapshot()));
-            newTerminalArgs.NativeAgentProviderId(winrt::hstring{ id });
-        }
-
         const auto defaultSettings = controlSettings.DefaultSettings();
 
         // If we don't even want to elevate we can return early.
@@ -20963,11 +20719,6 @@ namespace winrt::TerminalApp::implementation
         // whatever the default profile's GUID is.
         newTerminalArgs.Profile(::Microsoft::Console::Utils::GuidToString(profile.Guid()));
         newTerminalArgs.StartingDirectory(_evaluatePathForCwd(defaultSettings->StartingDirectory()));
-        if (!newTerminalArgs.NativeAgentSessionId().empty())
-        {
-            newTerminalArgs.Commandline(winrt::hstring{ ::Microsoft::Terminal::AgentProfiles::ResumeCommand(profile, newTerminalArgs.NativeAgentSessionId(), true) });
-            newTerminalArgs.NativeAgentSessionId(L"");
-        }
         _OpenElevatedWT(newTerminalArgs);
         return true;
     }

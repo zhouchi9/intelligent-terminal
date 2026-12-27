@@ -708,11 +708,6 @@ NewTerminalArgs AppCommandlineArgs::_getNewTerminalArgs(AppCommandlineArgs::NewT
         const auto id = ::Microsoft::Console::Utils::GuidFromString(str.c_str());
         args.SessionId(id);
     }
-    if (*subcommand.nativeAgentProviderOption)
-    {
-        args.NativeAgentProviderId(winrt::to_hstring(_nativeAgentProviderId));
-    }
-
     if (*subcommand.startingDirectoryOption)
     {
         args.StartingDirectory(winrt::to_hstring(_startingDirectory));

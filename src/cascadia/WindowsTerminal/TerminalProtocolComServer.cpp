@@ -1197,6 +1197,7 @@ CATCH_RETURN()
 HRESULT TerminalProtocolComServer::_CreateTab(unsigned __int64 windowId, BSTR profile, BSTR commandline, BSTR title, BSTR startingDirectory, boolean suppressAppTitle, boolean background, const winrt::hstring& nativeAgentProviderId, BSTR* json)
 try
 {
+    UNREFERENCED_PARAMETER(nativeAgentProviderId);
     RETURN_HR_IF_NULL(E_POINTER, json);
     *json = nullptr;
     RETURN_HR_IF(E_NOT_VALID_STATE, !s_emperor);
@@ -1229,7 +1230,6 @@ try
 
     // Build NewTerminalArgs.
     winrt::Microsoft::Terminal::Settings::Model::NewTerminalArgs newTermArgs;
-    newTermArgs.NativeAgentProviderId(nativeAgentProviderId);
     const auto profileH = _hstr(profile);
     const auto commandlineH = _hstr(commandline);
     const auto titleH = _hstr(title);
@@ -1278,6 +1278,7 @@ CATCH_RETURN()
 HRESULT TerminalProtocolComServer::_SplitPane(GUID sessionId, BSTR direction, float size, BSTR profile, BSTR commandline, boolean background, const winrt::hstring& nativeAgentProviderId, BSTR* json)
 try
 {
+    UNREFERENCED_PARAMETER(nativeAgentProviderId);
     RETURN_HR_IF_NULL(E_POINTER, json);
     *json = nullptr;
     RETURN_HR_IF(E_NOT_VALID_STATE, !s_emperor);
@@ -1290,7 +1291,6 @@ try
 
     // Build NewTerminalArgs.
     winrt::Microsoft::Terminal::Settings::Model::NewTerminalArgs newTermArgs;
-    newTermArgs.NativeAgentProviderId(nativeAgentProviderId);
     const auto profileH = _hstr(profile);
     const auto commandlineH = _hstr(commandline);
     if (!profileH.empty())

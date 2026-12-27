@@ -418,7 +418,6 @@ namespace winrt::TerminalApp::implementation
             if (const auto terminalArgs = args.try_as<NewTerminalArgs>())
             {
                 terminalArgs.SetContentType(winrt::hstring{ ::Microsoft::Terminal::AgentPaneRestore::PaneType });
-                terminalArgs.AgentPaneTransferId(_transferId);
             }
             return args;
         }

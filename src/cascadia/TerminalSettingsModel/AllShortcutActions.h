@@ -115,11 +115,6 @@
     ON_ALL_ACTIONS(OpenAbout)               \
     ON_ALL_ACTIONS(QuickFix)                \
     ON_ALL_ACTIONS(OpenCWD)                 \
-    ON_ALL_ACTIONS(OpenAgentPane)           \
-    ON_ALL_ACTIONS(FocusAgentPane)          \
-    ON_ALL_ACTIONS(OpenAgentSessions)       \
-    ON_ALL_ACTIONS(TriggerAutofix)          \
-    ON_ALL_ACTIONS(OpenBackgroundAgent)     \
     ON_ALL_ACTIONS(ShowProtocolInfo)        \
     ON_ALL_ACTIONS(BugReport)               \
     ON_ALL_ACTIONS(OpenWorkspace)           \
@@ -129,8 +124,6 @@
 // remain ahead of them, including the original internal actions.
 #define ADDITIONAL_SHORTCUT_ACTIONS                  \
     ON_ALL_ACTIONS(ToggleSidebar)                    \
-    ON_ALL_ACTIONS(ToggleSidebarAgentsOnly)          \
-    ON_ALL_ACTIONS(ToggleSidebarRecentAgentSessions) \
     ON_ALL_ACTIONS(NextSidebarTab)                   \
     ON_ALL_ACTIONS(PrevSidebarTab)
 

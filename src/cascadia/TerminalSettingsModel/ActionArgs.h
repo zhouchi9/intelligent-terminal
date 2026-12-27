@@ -6,8 +6,6 @@
 // HEY YOU: When adding ActionArgs types, make sure to add the corresponding
 //          *.g.cpp to ActionArgs.cpp!
 #include "ActionEventArgs.g.h"
-#include "../inc/AgentPaneRestore.h"
-#include "../inc/AgentRegistry.h"
 #include "BaseContentArgs.g.h"
 #include "NewTerminalArgs.g.h"
 #include "CopyTextArgs.g.h"
@@ -398,28 +396,13 @@ namespace winrt::Microsoft::Terminal::Settings::Model::implementation
         ACTION_ARG(winrt::guid, SessionId, winrt::guid{});
         ACTION_ARG(bool, AppendCommandLine, false);
         ACTION_ARG(uint64_t, ContentId);
-        // Process-local transfer generation, never included in saved layouts.
-        ACTION_ARG(uint64_t, AgentPaneTransferId);
-        // Native CLI identity, independent of any conversation or activity.
-        ACTION_ARG(winrt::hstring, NativeAgentProviderId, L"");
-        ACTION_ARG(winrt::hstring, NativeAgentSessionId, L"");
 
         static constexpr std::string_view TypeKey{ "type" };
         static constexpr std::string_view SessionIdKey{ "sessionId" };
         static constexpr std::string_view AppendCommandLineKey{ "appendCommandLine" };
         static constexpr std::string_view ContentKey{ "__content" };
-        static constexpr std::string_view AgentPaneTransferKey{ "__agentPaneTransfer" };
-        static constexpr std::string_view NativeAgentProviderIdKey{ "nativeAgentProviderId" };
-        static constexpr std::string_view NativeAgentSessionIdKey{ "nativeAgentSessionId" };
 
     public:
-        // Content types live in `AgentPaneRestore` so the restore path in
-        // TerminalApp and the parser here agree on one spelling.
-        static bool IsAgentPaneType(const std::wstring_view type) noexcept
-        {
-            return ::Microsoft::Terminal::AgentPaneRestore::IsPaneType(type);
-        }
-
         NewTerminalArgs(int32_t& profileIndex) :
             _ProfileIndex{ profileIndex } {};
         hstring GenerateName() const { return GenerateName(GetLibraryResourceLoader().ResourceContext()); }
@@ -445,10 +428,7 @@ namespace winrt::Microsoft::Terminal::Settings::Model::implementation
                        otherAsUs->_Elevate == _Elevate &&
                        otherAsUs->_ReloadEnvironmentVariables == _ReloadEnvironmentVariables &&
                        otherAsUs->_Type == _Type &&
-                       otherAsUs->_ContentId == _ContentId &&
-                       otherAsUs->_AgentPaneTransferId == _AgentPaneTransferId &&
-                       otherAsUs->_NativeAgentProviderId == _NativeAgentProviderId &&
-                       otherAsUs->_NativeAgentSessionId == _NativeAgentSessionId;
+                       otherAsUs->_ContentId == _ContentId;
             }
             return false;
         };
@@ -469,16 +449,6 @@ namespace winrt::Microsoft::Terminal::Settings::Model::implementation
             JsonUtils::GetValueForKey(json, ElevateKey, args->_Elevate);
             JsonUtils::GetValueForKey(json, ReloadEnvironmentVariablesKey, args->_ReloadEnvironmentVariables);
             JsonUtils::GetValueForKey(json, ContentKey, args->_ContentId);
-            JsonUtils::GetValueForKey(json, AgentPaneTransferKey, args->_AgentPaneTransferId);
-            JsonUtils::GetValueForKey(json, NativeAgentProviderIdKey, args->_NativeAgentProviderId);
-            JsonUtils::GetValueForKey(json, NativeAgentSessionIdKey, args->_NativeAgentSessionId);
-            const auto parsedProvider = args->NativeAgentProviderId();
-            if (!parsedProvider.empty())
-            {
-                const auto provider = ::Microsoft::Terminal::Settings::Model::AgentRegistry::CanonicalNativeAgentProviderId(std::wstring_view{ parsedProvider });
-                THROW_HR_IF(E_INVALIDARG, provider.empty());
-                args->NativeAgentProviderId(winrt::hstring{ provider });
-            }
             return *args;
         }
         static Json::Value ToJson(const Model::NewTerminalArgs& val)
@@ -502,15 +472,6 @@ namespace winrt::Microsoft::Terminal::Settings::Model::implementation
             JsonUtils::SetValueForKey(json, ElevateKey, args->_Elevate);
             JsonUtils::SetValueForKey(json, ReloadEnvironmentVariablesKey, args->_ReloadEnvironmentVariables);
             JsonUtils::SetValueForKey(json, ContentKey, args->_ContentId);
-            JsonUtils::SetValueForKey(json, AgentPaneTransferKey, args->_AgentPaneTransferId);
-            if (!args->NativeAgentProviderId().empty())
-            {
-                JsonUtils::SetValueForKey(json, NativeAgentProviderIdKey, args->_NativeAgentProviderId);
-            }
-            if (!args->NativeAgentSessionId().empty())
-            {
-                JsonUtils::SetValueForKey(json, NativeAgentSessionIdKey, args->_NativeAgentSessionId);
-            }
             return json;
         }
         Model::NewTerminalArgs Copy() const
@@ -530,9 +491,6 @@ namespace winrt::Microsoft::Terminal::Settings::Model::implementation
             copy->_Elevate = _Elevate;
             copy->_ReloadEnvironmentVariables = _ReloadEnvironmentVariables;
             copy->_ContentId = _ContentId;
-            copy->_AgentPaneTransferId = _AgentPaneTransferId;
-            copy->_NativeAgentProviderId = _NativeAgentProviderId;
-            copy->_NativeAgentSessionId = _NativeAgentSessionId;
             return *copy;
         }
         size_t Hash() const
@@ -555,9 +513,6 @@ namespace winrt::Microsoft::Terminal::Settings::Model::implementation
             h.write(ReloadEnvironmentVariables());
             h.write(Type());
             h.write(ContentId());
-            h.write(AgentPaneTransferId());
-            h.write(NativeAgentProviderId());
-            h.write(NativeAgentSessionId());
         }
     };
 
@@ -567,16 +522,12 @@ namespace winrt::Microsoft::Terminal::Settings::Model::implementation
 
         winrt::hstring type;
         JsonUtils::GetValueForKey(json, "type", type);
-        // An agent pane is terminal-backed — it hosts a `wta` helper in a
-        // conpty — so it keeps every terminal arg and is parsed as a
-        // `NewTerminalArgs`. Collapsing it into the placeholder below would
-        // throw away the commandline that says which session to resume.
-        if (type.empty() || TerminalArgs::IsAgentPaneType(type))
+        if (type.empty())
         {
             auto terminalArgs = TerminalArgs::FromJson(json);
             // Don't let the user specify the __content property in their
             // settings. That's an internal-use-only property.
-            if (terminalArgs.ContentId() || terminalArgs.AgentPaneTransferId())
+            if (terminalArgs.ContentId())
             {
                 return { terminalArgs, { SettingsLoadWarnings::InvalidUseOfContent } };
             }
@@ -593,14 +544,9 @@ namespace winrt::Microsoft::Terminal::Settings::Model::implementation
         {
             return {};
         }
-        // TerminalArgs don't have a type. An agent pane does, but it is still
-        // terminal-backed — it hosts a `wta` helper in a conpty — so it has to
-        // be written as a `NewTerminalArgs`. Falling through to the placeholder
-        // below would drop everything except the type, including the command
-        // line that names the conversation to resume. This mirrors the same
-        // allowance in `ContentArgsFromJson`.
-        if (contentArgs.Type().empty() ||
-            winrt::Microsoft::Terminal::Settings::Model::implementation::NewTerminalArgs::IsAgentPaneType(contentArgs.Type()))
+        // TerminalArgs don't have a type, so an empty Type means the args are
+        // a full NewTerminalArgs.
+        if (contentArgs.Type().empty())
         {
             return winrt::Microsoft::Terminal::Settings::Model::implementation::NewTerminalArgs::ToJson(contentArgs.try_as<Model::NewTerminalArgs>());
         }

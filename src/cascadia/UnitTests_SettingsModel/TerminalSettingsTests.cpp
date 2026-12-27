@@ -61,7 +61,6 @@ namespace SettingsModelUnitTests
         TEST_METHOD(AgentProfileCommandlineOverrides);
         TEST_METHOD(AgentProfileAppendRejectsEmbeddedNul);
         TEST_METHOD(AgentProfileAppendPreservesRawCommandline);
-        TEST_METHOD(AgentProfileManagedLayoutOrphan);
     };
 
     void TerminalSettingsTests::AcrylicSettingsReachTerminal()
@@ -248,111 +247,6 @@ namespace SettingsModelUnitTests
         profile.Commandline(winrt::hstring{ std::wstring_view{ L"cmd.exe\0retained", 16 } });
         args.Commandline(L"suffix");
         VERIFY_ARE_EQUAL(profile.Commandline() + L" suffix", TerminalSettings::CreateWithNewTerminalArgs(settings, args).DefaultSettings()->Commandline());
-    }
-
-    void TerminalSettingsTests::AgentProfileManagedLayoutOrphan()
-    {
-        const auto settings = winrt::make<implementation::CascadiaSettings>(
-            std::string_view{ R"({"defaultProfile":"{00000000-0000-0000-0000-000000000001}",
-                "profiles":[{"guid":"{00000000-0000-0000-0000-000000000001}","name":"Shell","commandline":"cmd.exe"},
-                            {"guid":"{00000000-0000-0000-0000-000000000002}","name":"Claude",
-                             "source":"IntelligentTerminal.AgentProfiles","agentProfile.model":"chosen",
-                             "startingDirectory":"C:\\Project"}]})" },
-            std::string_view{ R"({"profiles":[]})" });
-        NewTerminalArgs saved;
-        saved.Profile(L"{00000000-0000-0000-0000-000000000002}");
-        saved.NativeAgentProviderId(L"claude");
-        const auto orphan = settings.FindProfile(winrt::guid{ saved.Profile() });
-        VERIFY_IS_TRUE(orphan.Orphaned());
-        VERIFY_IS_TRUE(orphan.AgentProfileId().empty());
-        const auto restored = settings.GetProfileForArgs(saved);
-        VERIFY_ARE_EQUAL(winrt::hstring{ L"claude" }, restored.AgentProfileId());
-        VERIFY_ARE_EQUAL(winrt::hstring{ L"chosen" }, restored.AgentProfileModel());
-        VERIFY_ARE_EQUAL(winrt::hstring{ L"C:\\Project" }, restored.StartingDirectory());
-        VERIFY_IS_TRUE(TerminalSettings::CreateWithNewTerminalArgs(settings, saved).DefaultSettings()->UsesManagedAgentCommand());
-        VERIFY_THROWS(::Microsoft::Terminal::AgentProfiles::Command(restored, true, L""), wil::ResultException);
-        VERIFY_IS_TRUE(orphan.AgentProfileId().empty());
-        for (const auto provider : { L"unknown-agent", L"custom:fixture" })
-        {
-            saved.NativeAgentProviderId(provider);
-            VERIFY_THROWS(winrt::get_self<implementation::CascadiaSettings>(settings)->GetProfileForArgs(saved), wil::ResultException);
-        }
-        saved.NativeAgentProviderId(L"");
-        VERIFY_THROWS(winrt::get_self<implementation::CascadiaSettings>(settings)->GetProfileForArgs(saved), wil::ResultException);
-        const auto generatedGuid = ::Microsoft::Terminal::AgentProfiles::GeneratedGuid(L"claude");
-        orphan.Guid(generatedGuid);
-        saved.Profile(Utils::GuidToString(generatedGuid));
-        const auto recovered = settings.GetProfileForArgs(saved);
-        VERIFY_ARE_EQUAL(winrt::hstring{ L"claude" }, recovered.AgentProfileId());
-        VERIFY_IS_TRUE(TerminalSettings::CreateWithProfile(settings, recovered).DefaultSettings()->UsesManagedAgentCommand());
-        saved.NativeAgentProviderId(L"copilot");
-        VERIFY_THROWS(winrt::get_self<implementation::CascadiaSettings>(settings)->GetProfileForArgs(saved), wil::ResultException);
-        saved.NativeAgentProviderId(L"CLAUDE");
-        VERIFY_ARE_EQUAL(winrt::hstring{ L"claude" }, settings.GetProfileForArgs(saved).AgentProfileId());
-        for (const auto profileId : { L"unknown-agent", L"custom:fixture", L"copilot", L"antigravity" })
-        {
-            orphan.AgentProfileId(profileId);
-            VERIFY_THROWS(winrt::get_self<implementation::CascadiaSettings>(settings)->GetProfileForArgs(saved), wil::ResultException);
-        }
-        orphan.AgentProfileId(L"claude");
-        saved.NativeAgentProviderId(L"");
-        VERIFY_ARE_EQUAL(winrt::hstring{ L"claude" }, settings.GetProfileForArgs(saved).AgentProfileId());
-        orphan.ClearAgentProfileId();
-        const auto antigravityGuid = ::Microsoft::Terminal::AgentProfiles::GeneratedGuid(L"antigravity");
-        orphan.Guid(antigravityGuid);
-        saved.Profile(Utils::GuidToString(antigravityGuid));
-        const auto restoredAntigravity = settings.GetProfileForArgs(saved);
-        VERIFY_ARE_EQUAL(winrt::hstring{ L"antigravity" }, restoredAntigravity.AgentProfileId());
-        VERIFY_ARE_EQUAL(winrt::hstring{ L"agy.exe" }, restoredAntigravity.Commandline());
-        VERIFY_ARE_EQUAL(winrt::hstring{ L"chosen" }, restoredAntigravity.AgentProfileModel());
-        VERIFY_ARE_EQUAL(winrt::hstring{ L"C:\\Project" }, restoredAntigravity.StartingDirectory());
-        VERIFY_IS_TRUE(TerminalSettings::CreateForPreview(settings, restoredAntigravity)->UsesManagedAgentCommand());
-        VERIFY_THROWS(::Microsoft::Terminal::AgentProfiles::Command(restoredAntigravity, true, L""), wil::ResultException);
-        const std::wstring unsupportedIdentity{ L"IntelligentTerminal.AgentProfiles:unknown-agent" };
-        const auto unsupportedGuid = Utils::CreateV5Uuid(TERMINAL_PROFILE_NAMESPACE_GUID, std::as_bytes(std::span{ unsupportedIdentity }));
-        orphan.Guid(unsupportedGuid);
-        saved.Profile(Utils::GuidToString(unsupportedGuid));
-        VERIFY_THROWS(winrt::get_self<implementation::CascadiaSettings>(settings)->GetProfileForArgs(saved), wil::ResultException);
-        orphan.Guid(generatedGuid);
-        saved.Profile(Utils::GuidToString(generatedGuid));
-        saved.NativeAgentProviderId(L"custom:fixture");
-        saved.Commandline(L"cmd.exe /d /c echo explicit");
-        const auto explicitSettings = TerminalSettings::CreateWithNewTerminalArgs(settings, saved).DefaultSettings();
-        VERIFY_IS_FALSE(explicitSettings->UsesManagedAgentCommand());
-        VERIFY_ARE_EQUAL(saved.Commandline(), explicitSettings->Commandline());
-        saved.Commandline(L"");
-        orphan.Commandline(L"cmd.exe /d /k explicit");
-        VERIFY_ARE_EQUAL(orphan.Commandline(), TerminalSettings::CreateWithNewTerminalArgs(settings, saved).DefaultSettings()->Commandline());
-        orphan.ClearCommandline();
-        saved.Profile(L"{00000000-0000-0000-0000-000000000001}");
-        VERIFY_ARE_EQUAL(winrt::hstring{ L"cmd.exe" }, TerminalSettings::CreateWithNewTerminalArgs(settings, saved).DefaultSettings()->Commandline());
-        const auto shell = settings.GetProfileForArgs(saved);
-        shell.AgentProfileId(L"custom:fixture");
-        const auto customSettings = TerminalSettings::CreateWithNewTerminalArgs(settings, saved).DefaultSettings();
-        VERIFY_IS_TRUE(customSettings->UsesManagedAgentCommand());
-        VERIFY_ARE_EQUAL(winrt::hstring{ L"\"cmd.exe\"" }, customSettings->Commandline());
-        shell.ClearAgentProfileId();
-        saved.NativeAgentProviderId(L"claude");
-        saved.Profile(L"{00000000-0000-0000-0000-000000000003}");
-        VERIFY_THROWS(winrt::get_self<implementation::CascadiaSettings>(settings)->GetProfileForArgs(saved), wil::ResultException);
-        saved.NativeAgentProviderId(L"custom:fixture");
-        VERIFY_IS_TRUE(saved.NativeAgentSessionId().empty());
-        try
-        {
-            winrt::get_self<implementation::CascadiaSettings>(settings)->GetProfileForArgs(saved);
-            VERIFY_FAIL(L"Missing managed custom profile must not select the default shell");
-        }
-        catch (const wil::ResultException& error)
-        {
-            VERIFY_ARE_EQUAL(HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND), error.GetErrorCode());
-        }
-        saved.Commandline(L"cmd.exe /d /c echo explicit");
-        VERIFY_ARE_EQUAL(saved.Commandline(), TerminalSettings::CreateWithNewTerminalArgs(settings, saved).DefaultSettings()->Commandline());
-        saved.Commandline(L"");
-        saved.NativeAgentProviderId(L"custom:");
-        VERIFY_ARE_EQUAL(winrt::hstring{ L"cmd.exe" }, TerminalSettings::CreateWithNewTerminalArgs(settings, saved).DefaultSettings()->Commandline());
-        saved.NativeAgentProviderId(L"");
-        VERIFY_ARE_EQUAL(winrt::hstring{ L"cmd.exe" }, TerminalSettings::CreateWithNewTerminalArgs(settings, saved).DefaultSettings()->Commandline());
     }
 
     // CascadiaSettings::_normalizeCommandLine abuses some aspects from CommandLineToArgvW
