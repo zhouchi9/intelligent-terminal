@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cwchar>
 #include <filesystem>
+#include <type_traits>
 #include "HandoffTests.h"
 #include "../../TerminalProtocol/ProtocolMarshaling.h"
 
@@ -39,8 +40,9 @@ int wmain(int argc, wchar_t** argv)
         DWORD returnedSize{};
         CHECK_RESULT(GetTokenInformation(token.get(), TokenElevation, &elevation, sizeof(elevation), &returnedSize) ? S_OK : HRESULT_FROM_WIN32(GetLastError()));
         const auto& interfaces = Microsoft::Terminal::Protocol::details::ProxyInterfaces;
-        std::array<CLSID, interfaces.size()> before{};
-        std::array<HRESULT, interfaces.size()> beforeResult{};
+        constexpr auto interfaceCount = std::tuple_size_v<std::remove_cv_t<std::remove_reference_t<decltype(interfaces)>>>;
+        std::array<CLSID, interfaceCount> before{};
+        std::array<HRESULT, interfaceCount> beforeResult{};
         for (size_t i = 0; i < interfaces.size(); ++i)
         {
             beforeResult[i] = CoGetPSClsid(interfaces[i], &before[i]);
