@@ -22,7 +22,7 @@ $ErrorActionPreference = 'Continue'
 
 function Find-StateJson {
     $pkgDir = "$env:LOCALAPPDATA\Packages"
-    $candidates = Get-ChildItem -Path $pkgDir -Directory -Filter "IntelligentTerminal_*" -ErrorAction SilentlyContinue
+    $candidates = Get-ChildItem -Path $pkgDir -Directory -Filter "AgentRail_*" -ErrorAction SilentlyContinue
     foreach ($dir in $candidates) {
         $state = Join-Path $dir.FullName "LocalState\state.json"
         if (Test-Path $state) { return $state }

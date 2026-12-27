@@ -57,7 +57,7 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
 $PackageFamilyName = 'IntelligentTerminal_rd9vj3e6a2mbr'
-$PackageIdentityName = 'IntelligentTerminal'
+$PackageIdentityName = 'AgentRail'
 $PackageIdentityPublisher = 'CN=Intelligent Terminal Dev'
 $ApplicationId = 'App'
 

@@ -1447,7 +1447,7 @@ namespace winrt::TerminalApp::implementation
             if (GetCurrentPackageFamilyName(&familyLength, familyName.data()) == ERROR_SUCCESS)
             {
                 familyName.resize(::wcslen(familyName.c_str()));
-                if (familyName.starts_with(L"IntelligentTerminal_"))
+                if (familyName.starts_with(L"AgentRail_"))
                 {
                     const auto failureMarker =
                         std::filesystem::path{ winrt::Windows::Storage::ApplicationData::Current().LocalFolder().Path().c_str() } /
