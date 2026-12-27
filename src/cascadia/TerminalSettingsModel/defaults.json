@@ -22,6 +22,8 @@
     "tabWidthMode": "equal",
     "tabLayout": "vertical",
     "tabLayoutVerticalWidth": 220,
+    "sidebarSide": "left",
+    "secondaryTerminalHeight": 320,
     "tabSwitcherMode": "inOrder",
     "showAdminShield": true,
 

@@ -44,6 +44,8 @@ Author(s):
     X(winrt::Microsoft::UI::Xaml::Controls::TabViewWidthMode, TabWidthMode, "tabWidthMode", winrt::Microsoft::UI::Xaml::Controls::TabViewWidthMode::Equal)                                            \
     X(Model::TabLayout, TabLayout, "tabLayout", Model::TabLayout::Vertical)                                                                                                                           \
     X(int32_t, TabLayoutVerticalWidth, "tabLayoutVerticalWidth", 220)                                                                                                                                 \
+    X(Model::SidebarSide, SidebarSide, "sidebarSide", Model::SidebarSide::Left)                                                                                                                       \
+    X(int32_t, SecondaryTerminalHeight, "secondaryTerminalHeight", 320)                                                                                                                              \
     X(bool, SidebarCollapsed, "sidebarCollapsed", false)                                                                                                                                              \
     X(bool, SidebarShowAgentsOnly, "sidebarShowAgentsOnly", false)                                                                                                                                   \
     X(bool, SidebarShowRecentAgentSessions, "sidebarShowRecentAgentSessions", true)                                                                                                                   \

@@ -286,6 +286,14 @@ JSON_ENUM_MAPPER(::winrt::Microsoft::Terminal::Settings::Model::TabLayout)
     };
 };
 
+JSON_ENUM_MAPPER(::winrt::Microsoft::Terminal::Settings::Model::SidebarSide)
+{
+    JSON_MAPPINGS(2) = {
+        pair_type{ "left", ValueType::Left },
+        pair_type{ "right", ValueType::Right },
+    };
+};
+
 JSON_ENUM_MAPPER(::winrt::Microsoft::Terminal::Settings::Model::FirstWindowPreference)
 {
     JSON_MAPPINGS(4) = {

@@ -2715,6 +2715,22 @@
           "minimum": 180,
           "maximum": 480
         },
+        "sidebarSide": {
+          "default": "left",
+          "description": "Which window edge the vertical tab rail docks to. The titlebar's side-flip button changes this at runtime and the choice is saved automatically. In an RTL locale the visual mirroring flips the rendered result.",
+          "enum": [
+            "left",
+            "right"
+          ],
+          "type": "string"
+        },
+        "secondaryTerminalHeight": {
+          "default": 320,
+          "description": "Height in pixels of a tab's bottom secondary terminal when it is first opened. Clamped to [100, 2000]. Persisted automatically when the user drags the secondary-terminal divider.",
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 2000
+        },
         "sidebarShowAgentsOnly": {
           "default": false,
           "description": "Whether the sidebar's Agents only filter is checked. Saved automatically when toggled in the sidebar or through an action, and restored when a window opens. A nonempty search temporarily includes all tabs without changing this preference.",

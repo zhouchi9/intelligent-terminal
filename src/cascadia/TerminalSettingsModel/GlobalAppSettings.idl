@@ -60,6 +60,15 @@ namespace Microsoft.Terminal.Settings.Model
         Vertical,
     };
 
+    // Which window edge the vertical tab rail docks to. In an RTL locale the
+    // FlowDirection mirroring flips the visual result, so consumers combine
+    // this with the RTL flag (see TerminalPage::_RailOnRight).
+    enum SidebarSide
+    {
+        Left = 0,
+        Right = 1,
+    };
+
     enum ConfirmOnClose
     {
         Never = 0,
@@ -209,5 +218,9 @@ namespace Microsoft.Terminal.Settings.Model
         INHERITABLE_SETTING(Boolean, SidebarCollapsed);
 
         INHERITABLE_SETTING(Boolean, AgentProfileStartingDirectoryMigrationCompleted);
+
+        // Keep new members append-only to preserve existing WinRT vtable slots.
+        INHERITABLE_SETTING(SidebarSide, SidebarSide);
+        INHERITABLE_SETTING(Int32, SecondaryTerminalHeight);
     }
 }
