@@ -24,6 +24,11 @@ namespace TerminalApp
         void SetWindowVisualState(WindowVisualState visualState);
         void FullscreenChanged(Boolean fullscreen);
 
+        // agentrail Task 4: adopt a title readout TextBlock owned by hosted
+        // chrome content, placing it in column 1 so it spans the full
+        // remaining titlebar width and trims only at the caption area.
+        void HostExternalTitleText(Windows.UI.Xaml.FrameworkElement content);
+
         void HoverButton(CaptionButton button);
         void PressButton(CaptionButton button);
         void ClickButton(CaptionButton button);

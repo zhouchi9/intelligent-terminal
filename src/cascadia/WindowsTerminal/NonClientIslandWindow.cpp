@@ -448,6 +448,35 @@ void NonClientIslandWindow::SetTitlebarContent(winrt::Windows::UI::Xaml::UIEleme
     _contentDragArea = nullptr;
     _titlebar.Content(content);
 
+    // agentrail Task 4: queue the hosted chrome for title-readout adoption.
+    // The adoption itself runs in TitlebarControl on the content's Loaded
+    // event: at this point the island can still be unloaded and the chrome
+    // disconnected, and touching a disconnected XAML tree crashes.
+    {
+        std::wofstream log{ L"C:\\Users\\zhouchi\\AppData\\Local\\Temp\\agentrail-titlebar.log", std::ios_base::app };
+        try
+        {
+            if (content)
+            {
+                _titlebar.HostExternalTitleText(content.try_as<winrt::Windows::UI::Xaml::FrameworkElement>());
+                log << L"HOST-QUEUED content=" << winrt::get_class_name(content).c_str();
+            }
+            else
+            {
+                log << L"content=null";
+            }
+        }
+        catch (const winrt::hresult_error& e)
+        {
+            log << L"EXCEPTION " << winrt::to_hstring(e.code().value).c_str() << L" " << e.message().c_str();
+        }
+        catch (...)
+        {
+            log << L"EXCEPTION unknown";
+        }
+        log << L"\n";
+    }
+
     // GH#4288 - add a SizeChanged handler to this content. It's possible that
     // this element's size will change after the dragbar's. When that happens,
     // the drag bar won't send another SizeChanged event, because the dragbar's

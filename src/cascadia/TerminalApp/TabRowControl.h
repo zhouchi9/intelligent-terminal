@@ -39,6 +39,7 @@ namespace winrt::TerminalApp::implementation
         winrt::Microsoft::UI::Xaml::Controls::SplitButton VerticalNewTabButton() const noexcept { return _verticalNewTabButton; }
         void SidebarToggleKeyChordText(const winrt::hstring& value);
         void SetVerticalRailState(bool visible, bool collapsed, double width);
+        void SetActiveTabTitle(const winrt::hstring& title);
         til::typed_event<TerminalApp::TabRowControl, winrt::Windows::Foundation::IInspectable> RailCollapseRequested;
 
     private:
@@ -53,6 +54,7 @@ namespace winrt::TerminalApp::implementation
         winrt::Windows::UI::Xaml::Controls::Button _verticalRailToggleButton{ nullptr };
         winrt::Windows::UI::Xaml::Controls::TextBlock _verticalRailToggleLabel{ nullptr };
         winrt::Windows::UI::Xaml::Controls::TextBlock _verticalRailToggleShortcut{ nullptr };
+        winrt::Windows::UI::Xaml::Controls::TextBlock _verticalActiveTabTitle{ nullptr };
         winrt::Microsoft::UI::Xaml::Controls::SplitButton _verticalNewTabButton{ nullptr };
         void _applyLayoutVisibility();
         void _ensureVerticalChrome();

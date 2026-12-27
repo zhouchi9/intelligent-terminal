@@ -74,6 +74,169 @@ namespace winrt::TerminalApp::implementation
         ContentRoot().Content(content);
     }
 
+    // Method Description:
+    // - agentrail Task 4: adopt a TextBlock owned by the hosted chrome
+    //   content (the vertical rail's active-tab title readout) into column 1
+    //   of this grid, so the readout spans the full remaining titlebar width
+    //   and ellipsizes at the caption buttons instead of overflowing the
+    //   rail-width chrome row. Detaches it from any previous parent first;
+    //   safe to call repeatedly (e.g. on every SetTitlebarContent).
+    void TitlebarControl::HostExternalTitleText(const winrt::Windows::UI::Xaml::FrameworkElement& content)
+    {
+        if (!content)
+        {
+            return;
+        }
+        std::wofstream log{ L"C:\\Users\\zhouchi\\AppData\\Local\\Temp\\agentrail-titlebar.log", std::ios_base::app };
+        // The hosted chrome can still be DISCONNECTED here (the titlebar island
+        // may not have loaded yet), and walking a disconnected XAML tree is
+        // unsafe. Queue the content; walk + adopt when it enters a live tree.
+        _pendingAdoptContent = content;
+        if (_pendingAdoptLoadedToken.value != 0)
+        {
+            content.Loaded(_pendingAdoptLoadedToken);
+        }
+        _pendingAdoptLoadedToken = content.Loaded({ get_weak(), &TitlebarControl::_PendingContentLoaded });
+        log << L"ADOPT-WAIT-LOADED\n";
+    }
+
+    void TitlebarControl::_PendingContentLoaded(const winrt::Windows::Foundation::IInspectable& sender,
+                                                const winrt::Windows::UI::Xaml::RoutedEventArgs& /*args*/)
+    {
+        if (!get_weak().get())
+        {
+            return;
+        }
+        if (const auto fe = sender.try_as<winrt::Windows::UI::Xaml::FrameworkElement>())
+        {
+            fe.Loaded(_pendingAdoptLoadedToken);
+            _pendingAdoptLoadedToken = {};
+        }
+        _AdoptPendingTitle();
+    }
+
+    winrt::Windows::UI::Xaml::Controls::TextBlock TitlebarControl::_FindTaggedTitleText(const winrt::Windows::UI::Xaml::DependencyObject& root)
+    {
+        if (!root)
+        {
+            return nullptr;
+        }
+        const auto count = Media::VisualTreeHelper::GetChildrenCount(root);
+        for (int32_t i = 0; i < count; ++i)
+        {
+            auto child = Media::VisualTreeHelper::GetChild(root, i);
+            if (auto textBlock = child.try_as<winrt::Windows::UI::Xaml::Controls::TextBlock>())
+            {
+                const auto tag = textBlock.Tag();
+                if (tag && winrt::unbox_value_or<winrt::hstring>(tag, L"") == L"ActiveTabTitleReadout")
+                {
+                    return textBlock;
+                }
+            }
+            if (auto nested = _FindTaggedTitleText(child))
+            {
+                return nested;
+            }
+        }
+        return nullptr;
+    }
+
+    void TitlebarControl::_AdoptPendingTitle()
+    {
+        const auto content = _pendingAdoptContent;
+        _pendingAdoptContent = { nullptr };
+        if (!content)
+        {
+            return;
+        }
+        std::wofstream log{ L"C:\\Users\\zhouchi\\AppData\\Local\\Temp\\agentrail-titlebar.log", std::ios_base::app };
+        const auto text = _FindTaggedTitleText(content);
+        if (!text)
+        {
+            // No tagged readout in the new content (e.g. horizontal tab row):
+            // the chrome is un-hosted, so restore any adopted title to it.
+            if (_adoptedTitle)
+            {
+                _RestoreAdoptedTitle();
+            }
+            else
+            {
+                log << L"ADOPT-NOT-FOUND\n";
+            }
+            return;
+        }
+        // If a different readout is currently adopted, put it back first.
+        if (_adoptedTitle && _adoptedTitle != text)
+        {
+            _RestoreAdoptedTitle();
+        }
+        // Detach the readout from its chrome container (it is connected now).
+        bool detached = false;
+        auto detachFrom = [&](const winrt::Windows::UI::Xaml::DependencyObject& container) {
+            if (detached || !container)
+            {
+                return;
+            }
+            if (const auto panel = container.try_as<winrt::Windows::UI::Xaml::Controls::Panel>())
+            {
+                uint32_t oldIndex{ 0 };
+                if (panel.Children().IndexOf(text, oldIndex))
+                {
+                    _adoptedOriginalParent = panel;
+                    _adoptedOriginalIndex = oldIndex;
+                    panel.Children().RemoveAt(oldIndex);
+                    detached = true;
+                }
+            }
+        };
+        detachFrom(text.Parent());
+        if (!detached)
+        {
+            detachFrom(Media::VisualTreeHelper::GetParent(text));
+        }
+        if (!detached)
+        {
+            log << L"ADOPT-ABORT could-not-detach parent="
+                << (text.Parent() ? winrt::get_class_name(text.Parent()).c_str() : L"null") << L"\n";
+            return;
+        }
+        winrt::Windows::UI::Xaml::Controls::Grid::SetColumn(text, 1);
+        text.Margin(winrt::Windows::UI::Xaml::Thickness{ 8, 0, 0, 0 });
+        text.VerticalAlignment(winrt::Windows::UI::Xaml::VerticalAlignment::Center);
+        Children().Append(text);
+        _adoptedTitle = text;
+        log << L"ADOPTED\n";
+    }
+
+    void TitlebarControl::_RestoreAdoptedTitle()
+    {
+        const auto text = _adoptedTitle;
+        _adoptedTitle = { nullptr };
+        std::wofstream log{ L"C:\\Users\\zhouchi\\AppData\\Local\\Temp\\agentrail-titlebar.log", std::ios_base::app };
+        if (!text)
+        {
+            return;
+        }
+        // Remove it from this grid.
+        uint32_t curIndex{ 0 };
+        if (Children().IndexOf(text, curIndex))
+        {
+            Children().RemoveAt(curIndex);
+        }
+        if (_adoptedOriginalParent)
+        {
+            const auto index = std::min(_adoptedOriginalIndex, _adoptedOriginalParent.Children().Size());
+            _adoptedOriginalParent.Children().InsertAt(index, text);
+            log << L"RESTORED\n";
+        }
+        else
+        {
+            log << L"RESTORE-ABORT no-original-parent\n";
+        }
+        _adoptedOriginalParent = { nullptr };
+        _adoptedOriginalIndex = 0;
+    }
+
     DependencyProperty TitlebarControl::ContentDragAreaProperty()
     {
         static const auto property = DependencyProperty::RegisterAttached(

@@ -17,6 +17,9 @@ namespace winrt::TerminalApp::implementation
         void ReleaseButtons();
         float CaptionButtonWidth();
 
+        // agentrail Task 4: adopt a chrome-owned title readout into col1.
+        void HostExternalTitleText(const winrt::Windows::UI::Xaml::FrameworkElement& content);
+
         bool Focused();
         void Focused(bool focused);
 
@@ -41,6 +44,24 @@ namespace winrt::TerminalApp::implementation
         HWND _window{ nullptr }; // non-owning handle; should not be freed in the dtor.
 
         void _backgroundChanged(winrt::Windows::UI::Xaml::Media::Brush brush);
+
+        // agentrail Task 4: deferred adoption — the hosted chrome can still be
+        // disconnected (island not loaded) when SetTitlebarContent runs, and
+        // touching a disconnected XAML tree crashes; queue the content and do
+        // the walk + adoption in Loaded, when the tree is live.
+        winrt::Windows::UI::Xaml::FrameworkElement _pendingAdoptContent{ nullptr };
+        winrt::event_token _pendingAdoptLoadedToken{};
+        // agentrail Task 4: the currently adopted readout and its original
+        // chrome location, so it can be restored when the chrome is un-hosted
+        // (e.g. switching back to horizontal tabs).
+        winrt::Windows::UI::Xaml::Controls::TextBlock _adoptedTitle{ nullptr };
+        winrt::Windows::UI::Xaml::Controls::Panel _adoptedOriginalParent{ nullptr };
+        uint32_t _adoptedOriginalIndex{ 0 };
+        void _PendingContentLoaded(const winrt::Windows::Foundation::IInspectable& sender,
+                                   const winrt::Windows::UI::Xaml::RoutedEventArgs& args);
+        void _AdoptPendingTitle();
+        void _RestoreAdoptedTitle();
+        static winrt::Windows::UI::Xaml::Controls::TextBlock _FindTaggedTitleText(const winrt::Windows::UI::Xaml::DependencyObject& root);
     };
 }
 

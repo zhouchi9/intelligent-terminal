@@ -21,6 +21,10 @@ namespace TerminalApp
         Boolean ShowWorkspacesButton;
         String WorkspaceName;
 
+        // Displays the active tab's title in the vertical titlebar chrome row.
+        // Empty title collapses the TextBlock. No-op in horizontal layout.
+        void SetActiveTabTitle(String title);
+
         event Windows.Foundation.TypedEventHandler<TabRowControl, Object> RailCollapseRequested;
     }
 }

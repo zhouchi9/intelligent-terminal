@@ -2806,6 +2806,13 @@ namespace winrt::TerminalApp::implementation
                     if (const auto tab = _GetTabImpl(selectedTab))
                     {
                         _RefreshRichTabForTab(*tab, true);
+
+                        // agentrail Task 4: the newly selected tab drives the
+                        // titlebar chrome readout (vertical layout only).
+                        if (const auto tabRowImpl = winrt::get_self<implementation::TabRowControl>(_tabRow))
+                        {
+                            tabRowImpl->SetActiveTabTitle(tab->Title());
+                        }
                     }
                 }
             }

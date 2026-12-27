@@ -66,6 +66,7 @@
 #include "ShellIntegrationReconcile.h"
 #include "SnippetsPaneContent.h"
 #include "TabRowControl.h"
+#include <fstream>
 #include "TerminalSettingsCache.h"
 
 #include "LaunchPositionRequest.g.cpp"
@@ -6365,6 +6366,13 @@ namespace winrt::TerminalApp::implementation
 
     void TerminalPage::_UpdateTabLayoutHost()
     {
+        {
+            std::wofstream log{ L"C:\\Users\\zhouchi\\AppData\\Local\\Temp\\agentrail-titlebar.log", std::ios_base::app };
+            log << L"UTLH isV=" << (_isVerticalLayout ? 1 : 0)
+                << L" hasHost=" << (_hasTitlebarHost ? 1 : 0)
+                << L" vContent=" << (winrt::get_self<implementation::TabRowControl>(_tabRow)->VerticalTitleBarContent() ? 1 : 0)
+                << L"\n";
+        }
         SessionToggleButton().Visibility(_isVerticalLayout ? Visibility::Collapsed : Visibility::Visible);
         _tabStrip.TopChromeContent(nullptr);
         if (_hasTitlebarHost)
@@ -13251,6 +13259,13 @@ namespace winrt::TerminalApp::implementation
         if (tab == _GetFocusedTab())
         {
             TitleChanged.raise(*this, nullptr);
+
+            // agentrail Task 4: keep the vertical titlebar chrome readout in
+            // sync with the focused tab's title (shell integration drives it).
+            if (const auto tabRowImpl = winrt::get_self<implementation::TabRowControl>(_tabRow))
+            {
+                tabRowImpl->SetActiveTabTitle(tab.Title());
+            }
         }
     }
 

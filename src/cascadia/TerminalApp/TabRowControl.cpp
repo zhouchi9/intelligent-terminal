@@ -199,6 +199,26 @@ namespace winrt::TerminalApp::implementation
         expandedChrome.Children().Append(dragArea);
         TerminalApp::TitlebarControl::SetContentDragArea(titlebarGrid, dragArea);
 
+        // Active-tab title readout (agentrail Task 4). Hosted in the drag
+        // column as a fallback; once the chrome row is hosted in the app
+        // titlebar, NonClientIslandWindow adopts the readout into the
+        // TitlebarControl's own column 1 (it is marked with the Tag below,
+        // and TitlebarControl::HostExternalTitleText performs the move), so
+        // the text spans the full remaining window width and ellipsizes only
+        // at the caption buttons. IsHitTestVisible=false keeps the drag
+        // region fully functional underneath.
+        _verticalActiveTabTitle = WUX::Controls::TextBlock{};
+        _verticalActiveTabTitle.FontSize(12);
+        _verticalActiveTabTitle.FontWeight(FontWeights::Normal());
+        _verticalActiveTabTitle.VerticalAlignment(WUX::VerticalAlignment::Center);
+        _verticalActiveTabTitle.Margin(WUX::Thickness{ 12, 0, -2000, 0 });
+        _verticalActiveTabTitle.TextTrimming(WUX::TextTrimming::CharacterEllipsis);
+        _verticalActiveTabTitle.IsHitTestVisible(false);
+        _verticalActiveTabTitle.Visibility(WUX::Visibility::Collapsed);
+        _verticalActiveTabTitle.Tag(box_value(L"ActiveTabTitleReadout"));
+        WUX::Controls::Grid::SetColumn(_verticalActiveTabTitle, 1);
+        expandedChrome.Children().Append(_verticalActiveTabTitle);
+
         WUX::Controls::Grid topChromeContainer;
         topChromeContainer.HorizontalAlignment(WUX::HorizontalAlignment::Right);
         topChromeContainer.Margin(unbox_value<WUX::Thickness>(Resources().Lookup(box_value(L"SidebarTrailingActionMargin"))));
@@ -329,6 +349,12 @@ namespace winrt::TerminalApp::implementation
         HorizontalChromeHeader().Children().Append(shield);
         HorizontalChromeHeader().Children().Append(workspaces);
         shield.Visibility(ShowElevationShield() ? WUX::Visibility::Visible : WUX::Visibility::Collapsed);
+
+        // Horizontal layout has no chrome-row title readout (agentrail Task 4).
+        if (_verticalActiveTabTitle)
+        {
+            _verticalActiveTabTitle.Visibility(WUX::Visibility::Collapsed);
+        }
     }
 
     void TabRowControl::SidebarToggleKeyChordText(const winrt::hstring& value)
@@ -344,6 +370,23 @@ namespace winrt::TerminalApp::implementation
             keyStart = character == L'+';
         }
         _sidebarToggleKeyChordText = display;
+    }
+
+    void TabRowControl::SetActiveTabTitle(const winrt::hstring& title)
+    {
+        if (!_verticalActiveTabTitle)
+        {
+            return;
+        }
+        if (title.empty())
+        {
+            _verticalActiveTabTitle.Visibility(WUX::Visibility::Collapsed);
+        }
+        else
+        {
+            _verticalActiveTabTitle.Text(title);
+            _verticalActiveTabTitle.Visibility(WUX::Visibility::Visible);
+        }
     }
 
     void TabRowControl::SetVerticalRailState(const bool visible, const bool collapsed, const double width)
