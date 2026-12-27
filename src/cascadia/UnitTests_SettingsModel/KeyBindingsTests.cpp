@@ -1107,7 +1107,8 @@ namespace SettingsModelUnitTests
             VERIFY_ARE_EQUAL(winrt::hstring{ expectedId }, cmd.ID());
         };
 
-        verifyBinding(L"ctrl+shift+period", L"Terminal.OpenAgentPane");
+        // AgentRail: ctrl+shift+period no longer binds OpenAgentPane
+        // (unbound in defaults.json — the chord must not summon the agent).
         verifyBinding(L"ctrl+shift+i", L"Terminal.FocusAgentPane");
         verifyBinding(L"ctrl+shift+/", L"Terminal.OpenAgentSessions");
         verifyBinding(L"alt+shift+b", L"Terminal.OpenBackgroundAgent");
