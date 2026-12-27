@@ -5,7 +5,6 @@
 #include "TerminalSettings.h"
 #include "winrt/Windows.UI.ViewManagement.h"
 #include "../../types/inc/colorTable.hpp"
-#include "../inc/AgentProfileUtils.h"
 
 using namespace winrt::Microsoft::Terminal::Control;
 using namespace winrt::Microsoft::Terminal::Settings;
@@ -138,11 +137,8 @@ namespace winrt::Microsoft::Terminal::Settings
                 else
                 {
                     const auto command = defaultSettings->Commandline() + L" " + newTerminalArgs.Commandline();
-                    THROW_HR_IF_MSG(E_INVALIDARG, defaultSettings->UsesManagedAgentCommand() && std::wstring_view{ command }.find(L'\0') != std::wstring_view::npos,
-                                    "Native agent command contains an embedded NUL.");
                     defaultSettings->_Commandline = command;
                 }
-                defaultSettings->_UsesManagedAgentCommand = false;
             }
             if (!newTerminalArgs.StartingDirectory().empty())
             {
@@ -308,10 +304,7 @@ namespace winrt::Microsoft::Terminal::Settings
         _CellHeight = fontInfo.CellHeight();
         _Padding = profile.Padding();
 
-        _UsesManagedAgentCommand = ::Microsoft::Terminal::AgentProfiles::IsManaged(profile);
-        _Commandline = UsesManagedAgentCommand() ?
-                           winrt::hstring{ ::Microsoft::Terminal::AgentProfiles::Command(profile) } :
-                           profile.Commandline();
+        _Commandline = profile.Commandline();
 
         _StartingDirectory = profile.EvaluatedStartingDirectory();
 

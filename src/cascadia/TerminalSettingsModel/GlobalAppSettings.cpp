@@ -3,9 +3,6 @@
 
 #include "pch.h"
 #include "GlobalAppSettings.h"
-#include "../inc/AgentPolicy.h"
-#include "../inc/AgentRegistry.h"
-#include "../inc/AgentYoloPolicy.h"
 #include "../../types/inc/Utils.hpp"
 #include "JsonUtils.h"
 #include "KeyChordSerialization.h"
@@ -14,8 +11,6 @@
 
 #include "MediaResourceSupport.h"
 
-namespace AgentPolicy = ::Microsoft::Terminal::Settings::Model::AgentPolicy;
-namespace AgentYoloPolicy = ::Microsoft::Terminal::Settings::Model::AgentYoloPolicy;
 using namespace winrt::Microsoft::Terminal::Settings::Model::implementation;
 using namespace winrt::Windows::UI::Xaml;
 using namespace ::Microsoft::Console;
@@ -98,14 +93,6 @@ winrt::com_ptr<GlobalAppSettings> GlobalAppSettings::Copy() const
             globals->_NewTabMenu->Append(get_self<NewTabMenuEntry>(entry)->Copy());
         }
     }
-    if (_CustomModelProviders)
-    {
-        globals->_CustomModelProviders = winrt::single_threaded_vector<Model::CustomModelProvider>();
-        for (const auto& provider : *_CustomModelProviders)
-        {
-            globals->_CustomModelProviders->Append(get_self<CustomModelProvider>(provider)->Copy());
-        }
-    }
     if (_DisabledProfileSources)
     {
         globals->_DisabledProfileSources = winrt::single_threaded_vector<hstring>();
@@ -120,22 +107,6 @@ winrt::com_ptr<GlobalAppSettings> GlobalAppSettings::Copy() const
         for (const auto& src : *_SafeUriSchemes)
         {
             globals->_SafeUriSchemes->Append(src);
-        }
-    }
-    if (_AcpCustomCommands)
-    {
-        globals->_AcpCustomCommands = winrt::single_threaded_vector<hstring>();
-        for (const auto& command : *_AcpCustomCommands)
-        {
-            globals->_AcpCustomCommands->Append(command);
-        }
-    }
-    if (_DelegateCustomCommands)
-    {
-        globals->_DelegateCustomCommands = winrt::single_threaded_vector<hstring>();
-        for (const auto& command : *_DelegateCustomCommands)
-        {
-            globals->_DelegateCustomCommands->Append(command);
         }
     }
 
@@ -577,185 +548,3 @@ void GlobalAppSettings::LogSettingChanges(std::set<std::string>& changes, const 
     }
 }
 
-// ── Policy-aware effective getters ──────────────────────────────────
-//
-// These apply GPO overrides on top of the user/inherited setting value.
-// If the user's chosen agent is blocked by policy, returns empty string
-// (meaning "nothing selected"). If a feature is policy-blocked, returns
-// false regardless of what settings.json says.
-
-winrt::hstring GlobalAppSettings::EffectiveAcpAgent() const
-{
-    const auto agent = AcpAgent();
-    if (agent.empty())
-    {
-        return agent;
-    }
-
-    // Custom agents: only check AllowCustomAgents policy (AllowedAgents
-    // controls built-in agent IDs, not the custom: scheme).
-    const auto agentStr = winrt::to_string(agent);
-    if (agentStr.starts_with("custom:"))
-    {
-        if (!AgentPolicy::IsCustomAgentAllowed())
-        {
-            return winrt::hstring{};
-        }
-        return agent;
-    }
-
-    // Built-in agents: check AllowedAgents allowlist.
-    if (!AgentPolicy::IsAgentAllowed(std::wstring_view{ agent }))
-    {
-        return winrt::hstring{};
-    }
-    return agent;
-}
-
-winrt::hstring GlobalAppSettings::EffectiveDelegateAgent() const
-{
-    const auto agent = DelegateAgent();
-    if (agent.empty())
-    {
-        return agent;
-    }
-
-    const auto agentStr = winrt::to_string(agent);
-    if (agentStr.starts_with("custom:"))
-    {
-        if (!AgentPolicy::IsCustomAgentAllowed())
-        {
-            return winrt::hstring{};
-        }
-        return agent;
-    }
-
-    if (!AgentPolicy::IsAgentAllowed(std::wstring_view{ agent }))
-    {
-        return winrt::hstring{};
-    }
-    return agent;
-}
-
-bool GlobalAppSettings::EffectiveAutoErrorDetectionEnabled() const
-{
-    return AutoErrorDetectionEnabled();
-}
-
-bool GlobalAppSettings::EffectiveAutoFixEnabled() const
-{
-    if (!AgentPolicy::IsAutoFixAllowed())
-    {
-        return false;
-    }
-    // Auto-suggest depends on detection: if errors aren't being detected,
-    // there is nothing to send to the agent, so suggestion is implicitly
-    // off too. This makes the dependency hold everywhere consumers read the
-    // effective value (WTA, bottom bar) regardless of the raw settings.json
-    // value or the FRE / settings-editor UI state.
-    if (!EffectiveAutoErrorDetectionEnabled())
-    {
-        return false;
-    }
-    return AutoFixEnabled();
-}
-
-bool GlobalAppSettings::EffectiveAgentSessionManagementEnabled() const
-{
-    return AgentPolicy::IsAgentSessionHooksAllowed() &&
-           AgentSessionManagementEnabled();
-}
-
-bool GlobalAppSettings::IsAgentPolicyLocked() const
-{
-    return AgentPolicy::IsAllowedAgentsPolicyConfigured();
-}
-
-bool GlobalAppSettings::IsCustomAgentPolicyLocked() const
-{
-    return AgentPolicy::GetCustomAgentPolicy() == AgentPolicy::PolicyState::Blocked;
-}
-
-bool GlobalAppSettings::IsAutoFixPolicyLocked() const
-{
-    return AgentPolicy::GetAutoFixPolicy() == AgentPolicy::PolicyState::Blocked;
-}
-
-bool GlobalAppSettings::IsAgentSessionHooksPolicyLocked() const
-{
-    return AgentPolicy::GetAgentSessionHooksPolicy() == AgentPolicy::PolicyState::Blocked;
-}
-
-bool GlobalAppSettings::EffectiveAgentPaneYoloMode() const
-{
-    if (!CanEnableAgentPaneYoloMode())
-    {
-        return false;
-    }
-    return AgentPaneYoloMode();
-}
-
-bool GlobalAppSettings::CanEnableAgentPaneYoloMode() const
-{
-    return CanEnableAgentPaneYoloModeForAgent(EffectiveAcpAgent());
-}
-
-bool GlobalAppSettings::CanEnableAgentPaneYoloModeForAgent(const winrt::hstring& agentId) const
-{
-    if (!AgentYoloPolicy::IsAutomaticEnableAvailable(
-            IsYoloModePolicyLocked(),
-            std::wstring_view{ agentId }))
-    {
-        return false;
-    }
-
-    const auto agentIdString = winrt::to_string(agentId);
-    return agentIdString.starts_with("custom:") ?
-               AgentPolicy::IsCustomAgentAllowed() :
-               AgentPolicy::IsAgentAllowed(std::wstring_view{ agentId });
-}
-
-bool GlobalAppSettings::ClearAgentPaneYoloModeIfPolicyBlocked()
-{
-    if (AgentYoloPolicy::CanUserRequestEnable(IsYoloModePolicyLocked()) ||
-        !AgentPaneYoloMode())
-    {
-        return false;
-    }
-
-    AgentPaneYoloMode(false);
-    return true;
-}
-
-bool GlobalAppSettings::ClearAgentPaneYoloModeIfUnavailableDefault()
-{
-    if (!AgentYoloPolicy::IsAutomaticProviderKnownUnsupported(
-            std::wstring_view{ AcpAgent() }) ||
-        !AgentPaneYoloMode())
-    {
-        return false;
-    }
-
-    AgentPaneYoloMode(false);
-    return true;
-}
-
-bool GlobalAppSettings::IsYoloModePolicyLocked() const
-{
-    return AgentPolicy::GetYoloModePolicy() == AgentPolicy::PolicyState::Blocked;
-}
-
-// ── Test-only hooks ─────────────────────────────────────────────────
-// Defined here so the body executes inside SettingsModel.dll, which
-// guarantees we patch the same AgentPolicy::s_snapshot that
-// EffectiveAcpAgent / EffectiveDelegateAgent read.
-
-void GlobalAppSettings::_TestHookSetAgentPolicy(std::shared_ptr<const AgentPolicy::PolicySnapshot> snap)
-{
-    AgentPolicy::SetSnapshotForTest(std::move(snap));
-}
-
-void GlobalAppSettings::_TestHookResetAgentPolicy()
-{
-    AgentPolicy::ResetForTest();
-}

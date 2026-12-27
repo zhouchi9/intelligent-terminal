@@ -52,7 +52,6 @@ namespace Microsoft::Terminal::RichTab::Provider
     {
         OscReceived,
         ContextObserved,
-        AgentSelected,
         ProviderResult,
         UiResult,
     };
@@ -61,7 +60,6 @@ namespace Microsoft::Terminal::RichTab::Provider
     {
         None,
         Shell,
-        Agent,
     };
 
     enum class CwdDiagnosticOutcome : uint8_t
@@ -79,11 +77,10 @@ namespace Microsoft::Terminal::RichTab::Provider
     enum ProviderFieldMask : uint8_t
     {
         ProviderFieldNone = 0,
-        ProviderFieldAgentStatus = 1 << 0,
-        ProviderFieldWorkingDirectory = 1 << 1,
-        ProviderFieldRepository = 1 << 2,
-        ProviderFieldBranch = 1 << 3,
-        ProviderFieldChanges = 1 << 4,
+        ProviderFieldWorkingDirectory = 1 << 0,
+        ProviderFieldRepository = 1 << 1,
+        ProviderFieldBranch = 1 << 2,
+        ProviderFieldChanges = 1 << 3,
     };
 
     struct ProviderDiagnosticVersion
@@ -107,7 +104,6 @@ namespace Microsoft::Terminal::RichTab::Provider
         uint64_t attachmentId{ 0 };
         uint64_t cwdToken{ 0 };
         uint64_t shellCwdToken{ 0 };
-        uint64_t agentCwdToken{ 0 };
         uint64_t generation{ 0 };
         uint64_t contextRevision{ 0 };
         uint64_t updateSequence{ 0 };
@@ -135,7 +131,6 @@ namespace Microsoft::Terminal::RichTab::Provider
         bool standardOutputExceeded{ false };
         bool standardErrorExceeded{ false };
         bool workingDirectoryAuthoritative{ false };
-        bool agentActive{ false };
         bool cwdTokenLimitReached{ false };
     };
     static_assert(std::is_nothrow_copy_assignable_v<ProviderDiagnosticRecord>);

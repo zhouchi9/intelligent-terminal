@@ -54,7 +54,6 @@ namespace winrt::TerminalApp::implementation
         {
             return _profile;
         }
-        winrt::hstring NativeAgentSessionId() const { return _nativeAgentSessionId; }
 
         winrt::hstring Title() { return _control.Title(); }
         uint64_t TaskbarState() { return _control.TaskbarState(); }
@@ -78,9 +77,6 @@ namespace winrt::TerminalApp::implementation
         std::shared_ptr<TerminalSettingsCache> _cache{};
         winrt::TerminalApp::ContentManager _manager{ nullptr };
         bool _isDefTermSession{ false };
-        bool _usesManagedAgentCommand{ false };
-        winrt::hstring _managedAgentProviderId;
-        winrt::hstring _nativeAgentSessionId;
 
         struct ControlEventTokens
         {

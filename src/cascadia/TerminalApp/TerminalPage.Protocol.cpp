@@ -15,10 +15,8 @@
 #include "ContentManager.h"
 #include "TerminalPage.h"
 #include "SharedWta.h"
-#include "AgentPaneLog.h"
 #include "../../types/inc/utils.hpp"
 #include "../TerminalSettingsAppAdapterLib/TerminalSettings.h"
-#include "../inc/AgentSourceUtils.h"
 
 #include <wil/resource.h>
 #include <json/json.h>
@@ -77,36 +75,19 @@ namespace winrt::TerminalApp::implementation
     // These snapshot helpers are synchronous and must be called on the UI thread.
     static std::shared_ptr<Pane> _getProtocolSourcePane(const winrt::com_ptr<Tab>& tab)
     {
-        auto pane = tab->GetActivePane();
-        if (pane && pane->IsAgentPane())
-        {
-            if (const auto rootPane = tab->GetRootPane())
-            {
-                rootPane->WalkTree([&](const auto& candidate) {
-                    if (candidate->IsSourceOfAgentPane())
-                    {
-                        pane = candidate;
-                    }
-                });
-            }
-        }
-        return pane;
+        return tab->GetActivePane();
     }
 
     static Protocol::PaneInfo _getProtocolPaneInfo(const std::shared_ptr<Pane>& pane, const TerminalApp::ContentManager& manager)
     {
+        (void)manager;
         Protocol::PaneInfo info{};
-        info.IsAgentPane = pane->IsAgentPane();
         info.Pid = _getPidFromPane(pane);
 
         TerminalApp::TerminalPaneContent termContent{ nullptr };
         if (const auto terminal = pane->GetContent().try_as<TerminalApp::TerminalPaneContent>())
         {
             termContent = terminal;
-        }
-        else if (const auto agent = pane->GetContent().try_as<TerminalApp::AgentPaneContent>())
-        {
-            termContent = agent.GetTerminalContent();
         }
         if (termContent)
         {
@@ -117,15 +98,9 @@ namespace winrt::TerminalApp::implementation
 
         if (const auto control = pane->GetTerminalControl())
         {
-            const auto settings = control.Settings();
-            info.Cwd = winrt::hstring{ ::Microsoft::Terminal::AgentSource::ResolvePaneCwd(
-                std::wstring_view{ control.WorkingDirectory() },
-                control.WorkingDirectoryReportedByShell(),
-                std::wstring_view{ settings.Commandline() },
-                std::wstring_view{ settings.StartingDirectory() }) };
+            info.Cwd = control.WorkingDirectory();
             info.Shell = control.ShellName();
             info.ShellVersion = control.ShellVersion();
-            info.NativeAgentProviderId = winrt::get_self<ContentManager>(manager)->NativeAgentProviderId(control.ContentId());
         }
         return info;
     }
@@ -168,7 +143,6 @@ namespace winrt::TerminalApp::implementation
             info.Id = profile.Guid();
             info.Name = profile.Name();
             info.IsDefault = info.Id == defaultProfile;
-            info.AgentId = profile.AgentProfileId();
             profiles.Append(info);
         }
         co_return profiles;
@@ -272,31 +246,8 @@ namespace winrt::TerminalApp::implementation
         }
 
         const auto sessionId = targetPane ? _getSessionIdFromPane(targetPane) : winrt::guid{};
-        const auto logFailure = [&](const char* reason) noexcept {
-            try
-            {
-                _agentPaneLog(fmt::format("pane_context_unavailable reason={} server_pid={} window_id={} tab_index={} explicit_source={} source_session={} selected_session={}",
-                                          reason,
-                                          GetCurrentProcessId(),
-                                          _WindowProperties.WindowId(),
-                                          targetTabIndex,
-                                          hasExplicitSource,
-                                          winrt::to_string(winrt::to_hstring(sourceSessionId)),
-                                          winrt::to_string(winrt::to_hstring(sessionId))));
-            }
-            catch (...)
-            {
-            }
-        };
-        if (!targetPane || sessionId == winrt::guid{} || targetPane->IsAgentPane())
+        if (!targetPane || sessionId == winrt::guid{})
         {
-            // A per-window miss is expected; COM reports failure after searching all windows.
-            if (!hasExplicitSource || targetPane)
-            {
-                logFailure(!targetPane               ? missingReason :
-                           targetPane->IsAgentPane() ? (hasExplicitSource ? "agent_pane_selected" : "active_agent_without_source") :
-                                                       "selected_pane_has_no_session");
-            }
             co_return result;
         }
 
@@ -307,9 +258,7 @@ namespace winrt::TerminalApp::implementation
         if (const auto tabImpl = _GetTabImpl(runtimeTabs.at(targetTabIndex)))
         {
             const auto activePane = tabImpl->GetActivePane();
-            paneInfo.IsActive = activePane && activePane->IsAgentPane()
-                ? targetPane->IsSourceOfAgentPane()
-                : activePane == targetPane;
+            paneInfo.IsActive = activePane == targetPane;
         }
 
         const auto termControl = targetPane->GetTerminalControl();
@@ -432,7 +381,6 @@ namespace winrt::TerminalApp::implementation
                 continue;
 
             const auto activePane = tabImpl->GetActivePane();
-            const auto activeIsAgent = activePane && activePane->IsAgentPane();
 
             rootPane->WalkTree([&](const auto& pane) {
                 if (!pane->GetContent())
@@ -445,9 +393,7 @@ namespace winrt::TerminalApp::implementation
                 auto info = _getProtocolPaneInfo(pane, _manager);
                 info.SessionId = sid;
                 info.TabId = tabIdx;
-                info.IsActive = activeIsAgent
-                    ? pane->IsSourceOfAgentPane()
-                    : (activePane == pane);
+                info.IsActive = (activePane == pane);
 
                 if (const auto termControl = pane->GetTerminalControl())
                 {
@@ -501,7 +447,7 @@ namespace winrt::TerminalApp::implementation
                     // Special path: return only the most recent completed
                     // shell prompt (command + output, bracketed by FTCS
                     // marks). Avoids leaking arbitrary trailing buffer
-                    // content (older commands, secrets) to external agents.
+                    // content (older commands, secrets).
                     result.SessionId = sessionId;
                     const auto lastPrompt = termControl.ReadLastPrompt();
                     auto lastPromptStr = winrt::to_string(lastPrompt);
@@ -752,20 +698,6 @@ namespace winrt::TerminalApp::implementation
     }
 
     // Resolves the pane whose profile a protocol-created tab should inherit.
-    //
-    // `wtcli new-tab` is frequently invoked *from* the agent pane — the session
-    // picker resuming an agent CLI, delegate hand-off, and so on — so the tab's
-    // active pane is often the agent pane itself. Its hidden "Agent Pane"
-    // profile sets `closeOnExit: always`, and pinning that onto a brand-new
-    // terminal tab makes the tab vanish the moment its command exits for *any*
-    // reason, including a Ctrl+C (`STATUS_CONTROL_C_EXIT` is a non-zero exit
-    // code, so the connection lands in `Failed`, not `Closed`). The pane going
-    // away then takes the whole tab with it, because a lone agent pane
-    // collapses its subtree (see `Pane::_CloseChildRoutine`).
-    //
-    // `_SourceTerminalProfileForTab` is what keeps the agent pane out of that
-    // lookup — it resolves through `_SourceTerminalPaneForTab`, whose comment
-    // in TerminalPage.cpp explains the ordering.
     IAsyncOperation<Protocol::TabCreationResult> TerminalPage::CreateProtocolTab(NewTerminalArgs args, bool background)
     {
         auto strong = get_strong();
@@ -776,17 +708,14 @@ namespace winrt::TerminalApp::implementation
         // A protocol create_tab that carries a commandline but no profile would
         // otherwise resolve (via CascadiaSettings::GetProfileForArgs) to the
         // "Defaults" profile, whose panes are auto-closed on *any* process exit
-        // — even a non-zero one. So a command that runs and exits (e.g. a
-        // misconfigured delegate agent that prints "'x' is not recognized" and
-        // exits with code 1) flashes the tab shut before the user can read the
-        // error. Pin a real profile instead so its closeOnExit (automatic/
-        // graceful) keeps a non-zero exit visible, exactly like a normally-
-        // opened tab.
+        // — even a non-zero one. So a command that runs and exits flashes the
+        // tab shut before the user can read the error. Pin a real profile
+        // instead so its closeOnExit (automatic/graceful) keeps a non-zero exit
+        // visible, exactly like a normally-opened tab.
         //
-        // Prefer the profile of the pane the user is currently working in, so a
-        // delegate/agent tab opened from e.g. a WSL/Ubuntu session matches that
-        // session (same intent as PR #366); fall back to the user's global
-        // default profile when there is no focused terminal. Either way this is
+        // Prefer the profile of the pane the user is currently working in (same
+        // intent as PR #366); fall back to the user's global default profile
+        // when there is no focused terminal. Either way this is
         // never left empty — that's what re-introduces the auto-closing
         // "Defaults" profile.
         //
@@ -974,9 +903,6 @@ namespace winrt::TerminalApp::implementation
         });
         if (const auto groupId = _manager.KeptGroupForPane(sessionId); groupId != winrt::guid{})
         {
-            _agentPaneLog(fmt::format("focus_pane: reattaching kept tab={} pane={}",
-                                      winrt::to_string(winrt::to_hstring(groupId)),
-                                      winrt::to_string(winrt::to_hstring(sessionId))));
             THROW_HR_IF(E_ABORT, !RestoreKeptGroup(groupId));
         }
 
@@ -1019,48 +945,14 @@ namespace winrt::TerminalApp::implementation
                 _UnZoomIfNeeded();
             }
 
-            // The pane may be a currently-stashed agent pane (Ctrl+Shift+. /
-            // openAgentPane toggle). `FindPaneBySessionId` happily returns
-            // hidden panes (HidePane only collapses the XAML layout, it
-            // doesn't detach from the parent's _firstChild/_secondChild
-            // tree), but `FocusPane` → `_Focus()` on a hidden TermControl
-            // silently drops because the element isn't in the visual tree.
-            // Detect that case and route through `RestoreStashedAgentPane`,
-            // which re-adds the pane to the XAML tree and schedules a
-            // low-priority Focus() so the freshly re-parented TermControl
-            // actually receives focus.
+            // The pane may be hidden (HidePane only collapses the XAML
+            // layout, it doesn't detach from the parent's _firstChild/
+            // _secondChild tree), but `FocusPane` → `_Focus()` on a hidden
+            // TermControl silently drops because the element isn't in the
+            // visual tree. Re-show it so the focus can land.
             if (foundPane->IsHidden())
             {
-                if (!foundPane->IsAgentPane())
-                {
-                    tabImpl->ShowPane();
-                }
-                const auto splitDir = _AgentPanePositionToSplitDirection(
-                    tabImpl->EffectiveAgentPanePosition(_settings.GlobalSettings().AgentPanePosition()));
-                if (foundPane->IsAgentPane() && tabImpl->RestoreStashedAgentPane(splitDir))
-                {
-                    // Mirror the unstash to wta so wta's tab.pane_open
-                    // state stays in sync. Without this, the
-                    // `_SetFocusedTab(tab)` above triggers a `tab_changed`
-                    // round-trip whose echo (`agent_state_changed` with
-                    // the stale `pane_open=false`) lands in
-                    // `OnAgentStateChanged` and immediately re-stashes
-                    // the pane we just restored. Matches the unstash
-                    // path in `_OpenOrReuseAgentPane`
-                    // (TerminalPage.cpp:2510-2518).
-                    //
-                    // View is intentionally left as nullopt: focus_pane
-                    // is a "go look at this session" gesture, not a
-                    // chat/sessions view switch, so we let wta echo back
-                    // whichever view the pane was last in.
-                    _RequestAgentStateForTab(tabImpl, std::nullopt, /*pane_open*/ true);
-                    co_return true;
-                }
-                // Restore precondition failed (e.g. agent pane is the root
-                // pane, so there's no parent to fold into). Fall through to
-                // the legacy focus path — it will no-op visually but won't
-                // crash, and the caller will at least observe a `false`
-                // return and can decide to escalate (e.g. open a new pane).
+                tabImpl->ShowPane();
             }
 
             if (!tabImpl->FocusPane(paneId.value()))

@@ -58,12 +58,6 @@ namespace SettingsModelUnitTests
         TEST_METHOD(FeatureRolloutBucketsAreFeatureScoped);
         TEST_METHOD(SidebarRolloutNameRequiresValidEnrollment);
         TEST_METHOD(SidebarMalformedRolloutStateSkipsMigration);
-        TEST_METHOD(AgentProfilesIntroductionDeferralAndDuplicateWindows);
-        TEST_METHOD(AgentProfilesIntroductionStaleStatePreservesSharedDismissal);
-        TEST_METHOD(AgentProfilesIntroductionFailedPreflightRemainsEligible);
-        TEST_METHOD(AgentProfilesIntroductionFailedDismissalRetriesOnFlush);
-        TEST_METHOD(AgentProfilesIntroductionFailedPresentationRetriesOnClose);
-        TEST_METHOD(DeletedAgentProfilesAreRegenerated);
 
     private:
         static std::filesystem::path _tempRoot()
@@ -159,45 +153,6 @@ namespace SettingsModelUnitTests
             return settings.Warnings().IndexOf(SettingsLoadWarnings::FailedToWriteToSettings, index);
         }
     };
-
-    void ApplicationStateTests::DeletedAgentProfilesAreRegenerated()
-    {
-        const auto state = winrt::make_self<implementation::ApplicationState>(_sidebarRoot());
-        const winrt::guid agentId{ L"{00000000-0000-0000-0000-000000000002}" };
-        const winrt::guid customId{ L"{00000000-0000-0000-0000-000000000003}" };
-        const winrt::guid shellId{ L"{00000000-0000-0000-0000-000000000004}" };
-        const winrt::guid paneId{ L"{fd19208a-412b-4857-8a2d-9ca592b4b16e}" };
-        state->GeneratedProfiles({ agentId, customId, shellId, paneId });
-        static constexpr std::string_view generated{ R"({"profiles":[
-            {"guid":"{00000000-0000-0000-0000-000000000002}","name":"Claude","source":"IntelligentTerminal.AgentProfiles","agentProfile.id":"claude"},
-            {"guid":"{00000000-0000-0000-0000-000000000003}","name":"Custom","source":"IntelligentTerminal.AgentProfiles","agentProfile.id":"custom:fixture"},
-            {"guid":"{00000000-0000-0000-0000-000000000004}","name":"Shell","source":"Windows.Terminal.Wsl"},
-            {"guid":"{fd19208a-412b-4857-8a2d-9ca592b4b16e}","name":"Agent Pane","hidden":true}]})" };
-        implementation::SettingsLoader loader{ R"({"profiles":[]})", generated };
-        loader.MergeInboxIntoUserSettings();
-        loader.FinalizeLayering();
-        VERIFY_IS_TRUE(loader.DisableDeletedProfiles(*state));
-        auto settings = winrt::make_self<implementation::CascadiaSettings>(std::move(loader));
-        for (const auto id : { agentId, customId, paneId })
-        {
-            const auto profile = settings->FindProfile(id);
-            VERIFY_IS_FALSE(profile.IsDeletable());
-            VERIFY_IS_FALSE(winrt::get_self<implementation::Profile>(profile)->Deleted());
-            VERIFY_ARE_EQUAL(id == paneId, profile.Hidden());
-        }
-        VERIFY_IS_TRUE(settings->FindProfile(shellId).Hidden());
-        VERIFY_IS_TRUE(settings->FindProfile(shellId).IsDeletable());
-
-        implementation::SettingsLoader hidden{ R"({"profiles":[
-            {"guid":"{00000000-0000-0000-0000-000000000002}","hidden":true}]})",
-                                               generated };
-        hidden.MergeInboxIntoUserSettings();
-        hidden.FinalizeLayering();
-        hidden.DisableDeletedProfiles(*state);
-        settings = winrt::make_self<implementation::CascadiaSettings>(std::move(hidden));
-        VERIFY_IS_TRUE(settings->FindProfile(agentId).Hidden());
-        VERIFY_IS_FALSE(settings->FindProfile(agentId).IsDeletable());
-    }
 
     void ApplicationStateTests::SaveAndLookupWorkspace()
     {
@@ -432,108 +387,6 @@ namespace SettingsModelUnitTests
         }
     }
 
-    void ApplicationStateTests::AgentProfilesIntroductionDeferralAndDuplicateWindows()
-    {
-        const auto root = _sidebarRoot();
-        const auto cleanup = wil::scope_exit([&]() { std::filesystem::remove_all(root); });
-        auto first = winrt::make_self<implementation::ApplicationState>(root);
-        auto second = winrt::make_self<implementation::ApplicationState>(root);
-        const auto deferred = first->TryBeginAgentProfilesIntroduction();
-        VERIFY_IS_TRUE(deferred != 0);
-        VERIFY_IS_FALSE(first->AgentProfilesIntroductionShown());
-        VERIFY_ARE_EQUAL(uint64_t{ 0 }, first->TryBeginAgentProfilesIntroduction());
-        VERIFY_ARE_EQUAL(uint64_t{ 0 }, second->TryBeginAgentProfilesIntroduction());
-        first->EndAgentProfilesIntroduction(deferred + 1, true);
-        VERIFY_ARE_EQUAL(uint64_t{ 0 }, second->TryBeginAgentProfilesIntroduction());
-        const auto sidebar = second->TryBeginSidebarIntroduction();
-        VERIFY_IS_TRUE(sidebar != 0);
-        second->EndSidebarIntroduction(sidebar, true);
-        first->EndAgentProfilesIntroduction(deferred, false);
-        VERIFY_IS_FALSE(first->AgentProfilesIntroductionShown());
-        const auto dismissed = second->TryBeginAgentProfilesIntroduction();
-        VERIFY_IS_TRUE(dismissed != 0);
-        second->EndAgentProfilesIntroduction(dismissed, true);
-        VERIFY_ARE_EQUAL(uint64_t{ 0 }, first->TryBeginAgentProfilesIntroduction());
-        auto restarted = winrt::make_self<implementation::ApplicationState>(root);
-        VERIFY_IS_TRUE(restarted->AgentProfilesIntroductionShown());
-        VERIFY_ARE_EQUAL(uint64_t{ 0 }, restarted->TryBeginAgentProfilesIntroduction());
-    }
-
-    void ApplicationStateTests::AgentProfilesIntroductionStaleStatePreservesSharedDismissal()
-    {
-        const auto root = _sidebarRoot();
-        const auto cleanup = wil::scope_exit([&]() { std::filesystem::remove_all(root); });
-        auto stale = winrt::make_self<implementation::ApplicationState>(root);
-        auto first = winrt::make_self<implementation::ApplicationState>(root);
-        const auto claim = first->TryBeginAgentProfilesIntroduction();
-        VERIFY_IS_TRUE(claim != 0);
-        first->EndAgentProfilesIntroduction(claim, true);
-        VERIFY_IS_TRUE(first->ToJson(implementation::FileSource::Shared)["agentProfilesIntroductionShown"].asBool());
-        VERIFY_IS_FALSE(first->ToJson(implementation::FileSource::Local).isMember("agentProfilesIntroductionShown"));
-        stale->AgentWelcomeShown(true);
-        stale->Flush();
-        auto restarted = winrt::make_self<implementation::ApplicationState>(root);
-        VERIFY_IS_TRUE(restarted->AgentProfilesIntroductionShown());
-        VERIFY_IS_FALSE(restarted->SidebarIntroductionShown());
-        VERIFY_ARE_EQUAL(uint64_t{ 0 }, stale->TryBeginAgentProfilesIntroduction());
-    }
-
-    void ApplicationStateTests::AgentProfilesIntroductionFailedPreflightRemainsEligible()
-    {
-        const auto root = _sidebarRoot();
-        const auto cleanup = wil::scope_exit([&]() { std::filesystem::remove_all(root); });
-        auto state = winrt::make_self<implementation::ApplicationState>(root);
-        std::filesystem::create_directory(root / L"state.json");
-        VERIFY_THROWS(state->TryBeginAgentProfilesIntroduction(), std::exception);
-        VERIFY_IS_FALSE(state->AgentProfilesIntroductionShown());
-        std::filesystem::remove(root / L"state.json");
-        const auto claim = state->TryBeginAgentProfilesIntroduction();
-        VERIFY_IS_TRUE(claim != 0);
-        state->EndAgentProfilesIntroduction(claim, false);
-        VERIFY_IS_FALSE(state->AgentProfilesIntroductionShown());
-    }
-
-    void ApplicationStateTests::AgentProfilesIntroductionFailedDismissalRetriesOnFlush()
-    {
-        const auto root = _sidebarRoot();
-        const auto cleanup = wil::scope_exit([&]() { std::filesystem::remove_all(root); });
-        auto first = winrt::make_self<implementation::ApplicationState>(root);
-        auto second = winrt::make_self<implementation::ApplicationState>(root);
-        const auto claim = first->TryBeginAgentProfilesIntroduction();
-        VERIFY_IS_TRUE(claim != 0);
-        auto denyStateWrite = _denyReplacement(root / L"state.json");
-        VERIFY_THROWS(first->EndAgentProfilesIntroduction(claim, true), std::exception);
-        first->Flush();
-        VERIFY_ARE_EQUAL(uint64_t{ 0 }, second->TryBeginAgentProfilesIntroduction());
-        VERIFY_THROWS(first->EndAgentProfilesIntroduction(claim, false), std::exception);
-        denyStateWrite.reset();
-        first->Flush();
-        VERIFY_IS_TRUE(_readFixture(root / L"state.json")["agentProfilesIntroductionShown"].asBool());
-        VERIFY_ARE_EQUAL(uint64_t{ 0 }, second->TryBeginAgentProfilesIntroduction());
-        auto restarted = winrt::make_self<implementation::ApplicationState>(root);
-        VERIFY_IS_TRUE(restarted->AgentProfilesIntroductionShown());
-        first->EndAgentProfilesIntroduction(claim, false);
-    }
-
-    void ApplicationStateTests::AgentProfilesIntroductionFailedPresentationRetriesOnClose()
-    {
-        const auto root = _sidebarRoot();
-        const auto cleanup = wil::scope_exit([&]() { std::filesystem::remove_all(root); });
-        auto first = winrt::make_self<implementation::ApplicationState>(root);
-        auto second = winrt::make_self<implementation::ApplicationState>(root);
-        const auto claim = first->TryBeginAgentProfilesIntroduction();
-        VERIFY_IS_TRUE(claim != 0);
-        auto denyStateWrite = _denyReplacement(root / L"state.json");
-        VERIFY_THROWS(first->EndAgentProfilesIntroduction(claim, true), std::exception);
-        VERIFY_ARE_EQUAL(uint64_t{ 0 }, second->TryBeginAgentProfilesIntroduction());
-        denyStateWrite.reset();
-        first->EndAgentProfilesIntroduction(claim, false);
-        VERIFY_IS_TRUE(_readFixture(root / L"state.json")["agentProfilesIntroductionShown"].asBool());
-        VERIFY_ARE_EQUAL(uint64_t{ 0 }, second->TryBeginAgentProfilesIntroduction());
-        auto restarted = winrt::make_self<implementation::ApplicationState>(root);
-        VERIFY_IS_TRUE(restarted->AgentProfilesIntroductionShown());
-    }
-
     void ApplicationStateTests::SidebarIntroductionDeferralAndDuplicateWindows()
     {
         const auto root = _sidebarRoot();
@@ -582,7 +435,6 @@ namespace SettingsModelUnitTests
     {
         const auto root = _sidebarRoot();
         const auto cleanup = wil::scope_exit([&]() { std::filesystem::remove_all(root); });
-        auto stale = winrt::make_self<implementation::ApplicationState>(root);
         auto first = winrt::make_self<implementation::ApplicationState>(root);
         {
             const auto lock = first->LockSidebarState();
@@ -591,8 +443,6 @@ namespace SettingsModelUnitTests
         const auto claim = first->TryBeginSidebarIntroduction();
         first->EndSidebarIntroduction(claim, true);
         first->Flush();
-        stale->AgentWelcomeShown(true);
-        stale->Flush();
         auto restarted = winrt::make_self<implementation::ApplicationState>(root);
         VERIFY_IS_TRUE(restarted->SidebarLayoutMigrationCompleted());
         VERIFY_IS_TRUE(restarted->SidebarIntroductionShown());
@@ -793,7 +643,6 @@ namespace SettingsModelUnitTests
     {
         const auto root = _sidebarRoot();
         const auto cleanup = wil::scope_exit([&]() { std::filesystem::remove_all(root); });
-        auto stale = winrt::make_self<implementation::ApplicationState>(root);
         auto first = winrt::make_self<implementation::ApplicationState>(root);
         winrt::guid id;
         TabLayout layout;
@@ -805,8 +654,6 @@ namespace SettingsModelUnitTests
             VERIFY_IS_TRUE(id != winrt::guid{});
             VERIFY_IS_TRUE(first->CompleteSidebarLayoutMigration());
         }
-        stale->AgentWelcomeShown(true);
-        stale->Flush();
         auto restarted = winrt::make_self<implementation::ApplicationState>(root);
         VERIFY_ARE_EQUAL(id, restarted->FeatureRolloutId());
         const ApplicationState projected = *restarted;
@@ -822,6 +669,7 @@ namespace SettingsModelUnitTests
         VERIFY_IS_FALSE(local.isMember("featureRolloutId"));
         VERIFY_IS_FALSE(local.isMember("sidebarRolloutVersion"));
         VERIFY_IS_FALSE(local.isMember("sidebarRolloutAssignment"));
+        auto stale = winrt::make_self<implementation::ApplicationState>(root);
         const auto lock = stale->LockSidebarState();
         stale->RefreshSidebarState();
         VERIFY_IS_TRUE(stale->PrepareSidebarRollout());

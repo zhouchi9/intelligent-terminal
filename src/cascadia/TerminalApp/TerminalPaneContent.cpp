@@ -31,12 +31,6 @@ namespace winrt::TerminalApp::implementation
         _profile{ profile },
         _manager{ manager }
     {
-        _usesManagedAgentCommand = winrt::get_self<winrt::Microsoft::Terminal::Settings::TerminalSettings>(_control.Settings())->UsesManagedAgentCommand();
-        _nativeAgentSessionId = winrt::get_self<winrt::Microsoft::Terminal::Settings::TerminalSettings>(_control.Settings())->NativeAgentSessionId();
-        if (_usesManagedAgentCommand)
-        {
-            _managedAgentProviderId = _profile.AgentProfileId();
-        }
         _setupControlEvents();
     }
 
@@ -329,12 +323,10 @@ namespace winrt::TerminalApp::implementation
         {
             _profile = profile;
         }
-        else if (!_usesManagedAgentCommand)
+        else
         {
             _profile = settings.ProfileDefaults();
         }
-        // A running managed launch retains its original profile identity if the
-        // user deletes that profile. Saving must not relabel it as Defaults.
 
         if (const auto settings{ _cache->TryLookup(_profile) })
         {

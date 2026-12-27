@@ -10,7 +10,15 @@
 
 #include "../WinRTUtils/inc/WtExeUtils.h"
 #include "../inc/WtaProcess.h"
-#include "AgentPaneLog.h"
+
+namespace
+{
+    // Local trace sink replacing the removed AgentPaneLog.h dependency.
+    void _agentPaneLog(const std::string& msg)
+    {
+        OutputDebugStringA((msg + "\n").c_str());
+    }
+}
 
 namespace
 {

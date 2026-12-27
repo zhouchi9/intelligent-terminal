@@ -86,12 +86,6 @@
     <Page Include="MarkdownPaneContent.xaml">
       <SubType>Designer</SubType>
     </Page>
-    <Page Include="AgentPaneContent.xaml">
-      <SubType>Designer</SubType>
-    </Page>
-    <Page Include="AgentIconResources.xaml">
-      <SubType>Designer</SubType>
-    </Page>
     <Page Include="IndeterminateProgressResources.xaml">
       <SubType>Designer</SubType>
     </Page>
@@ -101,8 +95,6 @@
     <ClInclude Include="..\inc\cppwinrt_utils.h" />
     <ClInclude Include="..\inc\WinrtDependencyProperty.h" />
     <ClInclude Include="App.base.h" />
-    <ClInclude Include="AgentSessionTelemetry.h" />
-    <ClInclude Include="AgentPolicyTelemetry.h" />
     <ClInclude Include="AppCommandlineArgs.h" />
     <ClInclude Include="Commandline.h" />
     <ClInclude Include="CommandPaletteItems.h" />
@@ -122,14 +114,10 @@
     </ClInclude>
     <ClInclude Include="BasePaletteItem.h" />
     <ClInclude Include="SharedWta.h" />
-    <ClInclude Include="AgentPaneLog.h" />
     <ClInclude Include="ProgramStatusPresentation.h" />
     <ClInclude Include="ProgressPresentation.h" />
     <ClInclude Include="AgentIconUtils.h" />
-    <ClInclude Include="AgentPaneDragStash.h" />
     <ClInclude Include="ContentTransfer.h" />
-    <ClInclude Include="AgentPaneLifetime.h" />
-    <ClInclude Include="..\inc\AgentPaneRestore.h" />
     <ClInclude Include="..\inc\CopilotResumeReport.h" />
     <ClInclude Include="Tab.h">
       <DependentUpon>Tab.idl</DependentUpon>
@@ -220,13 +208,9 @@
     <ClInclude Include="MarkdownPaneContent.h">
       <DependentUpon>MarkdownPaneContent.xaml</DependentUpon>
     </ClInclude>
-    <ClInclude Include="AgentPaneContent.h">
-      <DependentUpon>AgentPaneContent.xaml</DependentUpon>
-    </ClInclude>
     <ClInclude Include="AutofixState.h" />
     <ClInclude Include="ShellIntegrationReconcile.h" />
     <ClInclude Include="TabListViewModel.h" />
-    <ClInclude Include="AgentUsage.h" />
     <ClInclude Include="FreLayoutMetrics.h" />
     <ClInclude Include="WindowsPackageManagerFactory.h" />
   </ItemGroup>
@@ -355,13 +339,6 @@
       <DependentUpon>MarkdownPaneContent.xaml</DependentUpon>
       <SubType>Code</SubType>
     </ClCompile>
-    <ClCompile Include="AgentPaneLifetime.cpp" />
-    <ClCompile Include="AgentPaneContent.cpp">
-      <DependentUpon>AgentPaneContent.xaml</DependentUpon>
-      <SubType>Code</SubType>
-    </ClCompile>
-    <ClCompile Include="AgentUsage.cpp" />
-
   </ItemGroup>
   <!-- ========================= idl Files ======================== -->
   <ItemGroup>
@@ -441,12 +418,7 @@
     <Midl Include="MarkdownPaneContent.idl">
       <DependentUpon>MarkdownPaneContent.xaml</DependentUpon>
       <SubType>Code</SubType>
-    </Midl>
-    <Midl Include="AgentPaneContent.idl">
-      <DependentUpon>AgentPaneContent.xaml</DependentUpon>
-      <SubType>Code</SubType>
-    </Midl>
-  </ItemGroup>
+    </Midl>  </ItemGroup>
   <!-- ========================= Misc Files ======================== -->
   <ItemGroup>
     <PRIResource Include="Resources\en-US\Resources.resw">

@@ -80,7 +80,6 @@ namespace winrt::TerminalApp::implementation
             bool operator==(const VerticalProgramHover&) const = default;
         };
         void SetProgramStatusPresentation(const winrt::hstring& text, const winrt::hstring& details, std::vector<Pane::TaskbarStateWithContentId> states, std::string_view status = "Idle", bool visible = true, std::optional<VerticalProgramHover> hover = std::nullopt);
-        void SetUnreadAgentActivity(bool unread, bool needsAttention = false);
 
         void Close();
         void Shutdown();
@@ -113,7 +112,7 @@ namespace winrt::TerminalApp::implementation
         void ShowPane();
         bool HasHiddenPane();
 
-        std::vector<Microsoft::Terminal::Settings::Model::ActionAndArgs> BuildStartupActions(BuildStartupKind kind, bool persistAgentPanes = true) const;
+        std::vector<Microsoft::Terminal::Settings::Model::ActionAndArgs> BuildStartupActions(BuildStartupKind kind) const;
 
         int GetLeafPaneCount() const noexcept;
 
@@ -134,21 +133,12 @@ namespace winrt::TerminalApp::implementation
             winrt::hstring Title;
             winrt::hstring Icon;
             bool IsActive{};
-            bool IsAgentPane{};
             uint64_t ProgressState{};
             uint64_t ProgressValue{};
         };
         std::vector<VisiblePaneSnapshot> GetVisiblePaneSnapshot() const;
         std::vector<std::shared_ptr<Pane>> GetPaneCloseScope(uint32_t contentId) const;
 
-        // Returns the AgentPaneContent (if any) hosted in this tab's pane
-        // tree. The presence of an AgentPaneContent IS the truth — a tab has
-        // an agent pane iff its pane tree contains an AgentPaneContent leaf.
-        // No separate flag is tracked: tabs are independently agent-aware.
-        winrt::TerminalApp::AgentPaneContent FindAgentPaneContent() const;
-        // Returns the Pane node hosting the AgentPaneContent, or nullptr.
-        std::shared_ptr<Pane> FindAgentPane() const;
-        bool IsAgentTab() const;
         void SetTabListPositionOperationsRestricted(bool restricted, bool tabMoveRestricted)
         {
             _tabListPositionOperationsRestricted = restricted;
@@ -163,18 +153,6 @@ namespace winrt::TerminalApp::implementation
             _EnableMenuItems();
         }
 
-        // Hide the agent pane without detaching it from the tree. The pane
-        // stays alive (so TermControl + conpty + wta-helper survive), but
-        // its parent split is rewritten so the terminal sibling occupies the
-        // full area. Reverse via `RestoreStashedAgentPane`.
-        void StashAgentPane();
-        // Re-attach a previously stashed agent pane (un-hide). Returns true
-        // when a stashed pane was restored. `direction` accepted for API
-        // symmetry but currently unused — the parent split keeps its
-        // original orientation.
-        bool RestoreStashedAgentPane(winrt::Microsoft::Terminal::Settings::Model::SplitDirection direction);
-        bool HasStashedAgentPane() const;
-
         // agentrail secondary terminal: per-tab bottom pane tracking. The
         // pane is created by TerminalPage via SplitPaneAtRoot(Down) and
         // remembered weakly — a user-initiated pane close invalidates the
@@ -184,75 +162,6 @@ namespace winrt::TerminalApp::implementation
         void SetSecondaryPane(std::shared_ptr<Pane> pane);
         void StashSecondaryPane();
         bool RestoreSecondaryPane();
-        void SuppressAgentPrewarm() noexcept { _agentPrewarmSuppressed = true; }
-        void AllowAgentPrewarm() noexcept { _agentPrewarmSuppressed = false; }
-        bool AgentPrewarmSuppressed() const noexcept { return _agentPrewarmSuppressed; }
-
-        // Runtime-only position selected by `/move`. A missing override means
-        // this tab follows the global AgentPanePosition setting.
-        void AgentPanePositionOverride(std::optional<winrt::hstring> value) { _agentPanePositionOverride = std::move(value); }
-        const std::optional<winrt::hstring>& AgentPanePositionOverride() const noexcept { return _agentPanePositionOverride; }
-        winrt::hstring EffectiveAgentPanePosition(const winrt::hstring& globalPosition) const
-        {
-            return _agentPanePositionOverride.value_or(globalPosition);
-        }
-
-        // Override which pane in this tab shows the blue "Agent" chip. Pass
-        // a session GUID to pin the chip onto that pane (e.g. while a Send
-        // recommendation is selected). Pass std::nullopt to revert to the
-        // default behavior, where the chip follows the source-of-agent
-        // flag on each pane.
-        void SetAgentChipOverride(std::optional<winrt::guid> sessionId);
-
-        enum class AgentOverrideOrigin
-        {
-            User,
-            // Needed to load the saved session, not a user opt-out from Settings.
-            Restore,
-        };
-
-        // Per-tab AI agent override (runtime-only; not persisted). When set,
-        // this tab's agent pane runs the chosen agent/model instead of the
-        // global `acpAgent`/`acpModel`. Empty agent id means "follow the
-        // global default". Set by the agent-bar chip flyout; consumed by
-        // TerminalPage when (re)building this tab's helper. See
-        // doc/specs/Multi-window-agent-pane.md §9 (per-pane agent).
-        const winrt::hstring& AgentIdOverride() const noexcept { return _agentIdOverride; }
-        const winrt::hstring& AgentModelOverride() const noexcept { return _agentModelOverride; }
-        const winrt::hstring& AgentCustomCommandOverride() const noexcept { return _agentCustomCommandOverride; }
-        const winrt::hstring& AgentSourceOverride() const noexcept { return _agentSourceOverride; }
-        const winrt::hstring& AgentWslDistroOverride() const noexcept { return _agentWslDistroOverride; }
-        std::optional<winrt::guid> AgentSourceProfileGuid() const noexcept { return _agentSourceProfileGuid; }
-        void AgentSourceProfileGuid(const winrt::guid& value) noexcept { _agentSourceProfileGuid = value; }
-        bool HasAgentOverride() const noexcept { return !_agentIdOverride.empty(); }
-        bool HasExplicitAgentOverride() const noexcept { return HasAgentOverride() && _agentOverrideOrigin == AgentOverrideOrigin::User; }
-        bool HasRestoredAgentOverride() const noexcept { return HasAgentOverride() && _agentOverrideOrigin == AgentOverrideOrigin::Restore; }
-        AgentOverrideOrigin GetAgentOverrideOrigin() const noexcept { return _agentOverrideOrigin; }
-        const winrt::hstring& AgentCurrentId() const noexcept { return _agentCurrentId; }
-        void AgentCurrentId(const winrt::hstring& value) { _agentCurrentId = value; }
-        void SetAgentOverride(const winrt::hstring& agentId,
-                              const winrt::hstring& model,
-                              const winrt::hstring& customCommand,
-                              const winrt::hstring& source = L"host",
-                              const winrt::hstring& wslDistro = {},
-                              const AgentOverrideOrigin origin = AgentOverrideOrigin::User)
-        {
-            _agentIdOverride = agentId;
-            _agentModelOverride = model;
-            _agentCustomCommandOverride = customCommand;
-            _agentSourceOverride = source;
-            _agentWslDistroOverride = wslDistro;
-            _agentOverrideOrigin = origin;
-        }
-        void ClearAgentOverride() noexcept
-        {
-            _agentIdOverride = {};
-            _agentModelOverride = {};
-            _agentCustomCommandOverride = {};
-            _agentSourceOverride = {};
-            _agentWslDistroOverride = {};
-            _agentOverrideOrigin = AgentOverrideOrigin::User;
-        }
 
         // Stable per-tab identifier (GUID string). Survives tab reordering
         // and is unique across the window's lifetime, unlike the index in
@@ -368,26 +277,9 @@ namespace winrt::TerminalApp::implementation
         std::shared_ptr<Pane> _zoomedPane{ nullptr };
         std::shared_ptr<Pane> _hiddenPane{ nullptr };
 
-        // When set, the "Agent" chip is forced onto the pane whose
-        // connection SessionId matches this guid (e.g. while the user has
-        // a Send-card selected in the agent pane). When unset, the chip
-        // falls back to following each pane's IsSourceOfAgentPane() flag.
-        std::optional<winrt::guid> _agentChipOverride{};
-
-        std::optional<winrt::hstring> _agentPanePositionOverride{};
         // agentrail secondary terminal: weak back-pointer to this tab's
         // bottom secondary pane (see FindSecondaryPane).
         std::weak_ptr<Pane> _secondaryPane;
-
-        // Per-tab agent override (runtime-only). Empty id = follow global.
-        winrt::hstring _agentIdOverride{};
-        winrt::hstring _agentModelOverride{};
-        winrt::hstring _agentCustomCommandOverride{};
-        winrt::hstring _agentSourceOverride{};
-        winrt::hstring _agentWslDistroOverride{};
-        AgentOverrideOrigin _agentOverrideOrigin{ AgentOverrideOrigin::User };
-        winrt::hstring _agentCurrentId{};
-        std::optional<winrt::guid> _agentSourceProfileGuid;
 
         winrt::Microsoft::Terminal::Settings::Model::IconStyle _lastIconStyle;
         winrt::hstring _lastIconPath{};
@@ -432,7 +324,6 @@ namespace winrt::TerminalApp::implementation
         bool _receivedKeyDown{ false };
         bool _iconHidden{ false };
         bool _changingActivePane{ false };
-        bool _agentPrewarmSuppressed{ false };
 
         winrt::hstring _stableId{};
         bool _keepRunning{ false };
@@ -450,7 +341,6 @@ namespace winrt::TerminalApp::implementation
         std::vector<Pane::TaskbarStateWithContentId> _programTaskbarStates;
         winrt::hstring _richTabTooltipText{};
         winrt::hstring _richTabAccessibilityText{};
-        bool _unreadAgentActivityNeedsAttention{ false };
         bool _inRename{ false };
         winrt::Windows::UI::Xaml::Controls::TextBox::LayoutUpdated_revoker _tabRenameBoxLayoutUpdatedRevoker;
 
@@ -477,7 +367,6 @@ namespace winrt::TerminalApp::implementation
 
         void _UpdateActivePane(std::shared_ptr<Pane> pane);
         void _UpdateMenuItemStates();
-        void _UpdateAgentPaneIndicators();
 
         winrt::hstring _GetActiveTitle() const;
 

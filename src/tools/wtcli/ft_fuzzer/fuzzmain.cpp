@@ -2,7 +2,7 @@
 // Licensed under the MIT license.
 //
 // Fuzzing harness for wtcli CLI utility functions.
-// Targets: BuildSendEventJson, BuildAgentHookEventJson, MatchesEventFilter.
+// Targets: BuildSendEventJson, MatchesEventFilter.
 //
 // Built under the Fuzzing MSBuild configuration with LibFuzzer
 // instrumentation; submittable to OneFuzz via the CI pipeline.
@@ -43,21 +43,14 @@ static int FuzzOneInput(const uint8_t* data, size_t size)
     }
 
     // Split the entire input into segments for use across all targets.
-    // We need 6 segments: [eventType] [cliSource] [hookJson]
-    // [sessionId] [agentSessionId] [eventTypeFilter].
-    auto parts = SplitInput(data, size, 6);
+    // We need 4 segments: [eventType] [paramsJson] [sessionId] [eventTypeFilter].
+    auto parts = SplitInput(data, size, 4);
 
     // ── Target 1: BuildSendEventJson ──
     // Fuzz all three input parameters: eventType, paramsJson, and sessionId.
     {
         Json::Value evt;
-        wtcli::BuildSendEventJson(parts[0], parts[2], parts[3], evt);
-    }
-
-    // ── Target 2: BuildAgentHookEventJson ──
-    {
-        Json::Value evt;
-        wtcli::BuildAgentHookEventJson(parts[0], parts[1], parts[2], parts[3], parts[4], evt);
+        wtcli::BuildSendEventJson(parts[0], parts[1], parts[2], evt);
     }
 
     // ── Target 3: MatchesEventFilter ──
@@ -66,9 +59,9 @@ static int FuzzOneInput(const uint8_t* data, size_t size)
     // even when fuzzed strings contain quotes/backslashes/control chars.
     {
         // 2a: Fuzzed event structure with fuzzed filter.
-        const auto& fuzzedSessionId = parts[3];
+        const auto& fuzzedSessionId = parts[2];
         const auto& fuzzedEvent = parts[0];
-        const auto& fuzzedFilter = parts[5];
+        const auto& fuzzedFilter = parts[3];
 
         Json::Value params;
         params["session_id"] = fuzzedSessionId;

@@ -40,11 +40,7 @@ namespace Microsoft::Terminal::RichTab::Provider
             uint8_t result = ProviderFieldNone;
             for (const auto& field : fields)
             {
-                if (field == "agentStatus")
-                {
-                    result |= ProviderFieldAgentStatus;
-                }
-                else if (field == "workingDirectory")
+                if (field == "workingDirectory")
                 {
                     result |= ProviderFieldWorkingDirectory;
                 }
@@ -69,11 +65,7 @@ namespace Microsoft::Terminal::RichTab::Provider
             uint8_t result = ProviderFieldNone;
             for (const auto& [field, _] : snapshot.fields)
             {
-                if (field == "agentStatus")
-                {
-                    result |= ProviderFieldAgentStatus;
-                }
-                else if (field == "workingDirectory")
+                if (field == "workingDirectory")
                 {
                     result |= ProviderFieldWorkingDirectory;
                 }
@@ -551,7 +543,6 @@ namespace Microsoft::Terminal::RichTab::Provider
         std::optional<BrokerUpdate> existing;
         bool contextChanged = false;
         auto initialCallback = callback;
-        std::vector<std::pair<Callback, BrokerUpdate>> previousCallbacks;
         {
             std::lock_guard lock{ _mutex };
             _PruneDetachedSessionsLocked();
@@ -587,24 +578,10 @@ namespace Microsoft::Terminal::RichTab::Provider
                 session.visibleFieldsByAttachment.emplace(attachment, std::move(visibleFields));
             }
             _attachmentSessions.emplace(attachment, session.context.sessionId);
-            if (_RecomputeAgentWorkingDirectoryLocked(session))
-            {
-                for (const auto& [id, listener] : session.callbacks)
-                {
-                    if (id != attachment)
-                    {
-                        previousCallbacks.emplace_back(listener, _UpdateFor(session.context.sessionId, session, {}, id));
-                    }
-                }
-            }
             existing = _UpdateFor(session.context.sessionId, session, {}, attachment);
             _LogCwdLocked(session, attachment, CwdDiagnosticStage::ContextObserved, CwdDiagnosticOutcome::Observed);
         }
 
-        for (const auto& [listener, update] : previousCallbacks)
-        {
-            listener(update);
-        }
         if (contextChanged || existing->presentation)
         {
             initialCallback(*existing);
@@ -617,7 +594,6 @@ namespace Microsoft::Terminal::RichTab::Provider
     {
         std::string sessionId;
         std::vector<std::pair<Callback, BrokerUpdate>> notifications;
-        bool workingDirectoryChanged = false;
         {
             std::lock_guard lock{ _mutex };
             const auto attached = _attachmentSessions.find(attachment);
@@ -630,12 +606,8 @@ namespace Microsoft::Terminal::RichTab::Provider
                 auto& session = found->second;
                 session.callbacks.erase(attachment);
                 const auto selectionRemoved = session.visibleFieldsByAttachment.erase(attachment) != 0;
-                session.activeAgentWorkingDirectories.erase(attachment);
                 if (session.callbacks.empty())
                 {
-                    session.activeAgentWorkingDirectories.clear();
-                    session.agentActive = false;
-                    session.agentWorkingDirectory.reset();
                     for (auto& [_, provider] : session.providers)
                     {
                         provider.generation = _nextGeneration++;
@@ -645,18 +617,11 @@ namespace Microsoft::Terminal::RichTab::Provider
                     ++session.updateSequence;
                     session.detachedAt = std::chrono::steady_clock::now();
                 }
-                else
+                else if (selectionRemoved)
                 {
-                    workingDirectoryChanged = _RecomputeAgentWorkingDirectoryLocked(session);
-                    if (workingDirectoryChanged || selectionRemoved)
-                    {
-                        sessionId = attached->second;
-                        if (!workingDirectoryChanged)
-                        {
-                            ++session.updateSequence;
-                        }
-                        notifications = _NotificationsFor(sessionId, session);
-                    }
+                    sessionId = attached->second;
+                    ++session.updateSequence;
+                    notifications = _NotificationsFor(sessionId, session);
                 }
             }
             _attachmentSessions.erase(attached);
@@ -668,14 +633,7 @@ namespace Microsoft::Terminal::RichTab::Provider
         }
         if (!sessionId.empty())
         {
-            if (workingDirectoryChanged)
-            {
-                _Refresh(sessionId, ActivationEvent::WorkingDirectoryChanged, false, "com.microsoft.intelligent-terminal.git-status");
-            }
-            else
-            {
-                _Refresh(sessionId, ActivationEvent::ManualRefresh, false);
-            }
+            _Refresh(sessionId, ActivationEvent::ManualRefresh, false);
         }
     }
 
@@ -756,48 +714,6 @@ namespace Microsoft::Terminal::RichTab::Provider
         _Refresh(sessionId, ActivationEvent::ManualRefresh, false);
     }
 
-    void ProviderBroker::UpdateAgentWorkingDirectory(
-        const AttachmentId attachment,
-        bool agentActive,
-        std::optional<std::string> workingDirectory)
-    {
-        if (!agentActive || (workingDirectory && workingDirectory->empty()))
-        {
-            workingDirectory.reset();
-        }
-        std::string sessionId;
-        std::vector<std::pair<Callback, BrokerUpdate>> notifications;
-        {
-            std::lock_guard lock{ _mutex };
-            const auto attached = _attachmentSessions.find(attachment);
-            if (attached == _attachmentSessions.end())
-            {
-                return;
-            }
-            auto& session = _sessions.at(attached->second);
-            if (agentActive)
-            {
-                session.activeAgentWorkingDirectories.insert_or_assign(attachment, std::move(workingDirectory));
-            }
-            else
-            {
-                session.activeAgentWorkingDirectories.erase(attachment);
-            }
-            if (!_RecomputeAgentWorkingDirectoryLocked(session))
-            {
-                return;
-            }
-            _LogCwdLocked(session, attachment, CwdDiagnosticStage::AgentSelected, CwdDiagnosticOutcome::Changed);
-            sessionId = attached->second;
-            notifications = _NotificationsFor(sessionId, session);
-        }
-        for (const auto& [callback, update] : notifications)
-        {
-            callback(update);
-        }
-        _Refresh(sessionId, ActivationEvent::WorkingDirectoryChanged, false, "com.microsoft.intelligent-terminal.git-status");
-    }
-
     uint64_t ProviderBroker::_CwdTokenLocked(const std::filesystem::path& path)
     {
         // Keep path-to-token associations in memory; only the token reaches the diagnostic file.
@@ -848,14 +764,8 @@ namespace Microsoft::Terminal::RichTab::Provider
             record.cwdStage = stage;
             record.cwdOutcome = outcome;
             record.workingDirectoryAuthoritative = session.context.workingDirectoryAuthoritative;
-            record.agentActive = session.agentActive;
             record.shellCwdToken = _CwdTokenLocked(session.context.workingDirectory);
-            if (session.agentWorkingDirectory && !session.agentWorkingDirectory->empty())
-            {
-                record.agentCwdToken = _CwdTokenLocked(std::filesystem::path{ _ToWide(*session.agentWorkingDirectory) });
-            }
-            record.cwdSource = session.agentActive                           ? CwdDiagnosticSource::Agent :
-                               session.context.workingDirectoryAuthoritative ? CwdDiagnosticSource::Shell :
+            record.cwdSource = session.context.workingDirectoryAuthoritative ? CwdDiagnosticSource::Shell :
                                                                                CwdDiagnosticSource::None;
             if (outputCwdToken)
             {
@@ -865,12 +775,9 @@ namespace Microsoft::Terminal::RichTab::Provider
             {
                 record.cwdToken = _CwdTokenLocked(*observedPath);
             }
-            else if (stage == CwdDiagnosticStage::ContextObserved ||
-                     stage == CwdDiagnosticStage::AgentSelected)
+            else if (stage == CwdDiagnosticStage::ContextObserved)
             {
-                record.cwdToken = record.cwdSource == CwdDiagnosticSource::Agent ? record.agentCwdToken :
-                                  record.cwdSource == CwdDiagnosticSource::Shell ? record.shellCwdToken :
-                                                                                   0;
+                record.cwdToken = record.cwdSource == CwdDiagnosticSource::Shell ? record.shellCwdToken : 0;
             }
             record.cwdTokenLimitReached = _cwdTokens.size() >= 256;
             _diagnosticLog->TryLog(record);
@@ -928,25 +835,6 @@ namespace Microsoft::Terminal::RichTab::Provider
                 }
             }
         }
-    }
-
-    bool ProviderBroker::_RecomputeAgentWorkingDirectoryLocked(SessionState& session)
-    {
-        const auto agentActive = !session.activeAgentWorkingDirectories.empty();
-        std::optional<std::string> cwd;
-        if (agentActive && session.callbacks.size() == 1)
-        {
-            cwd = session.activeAgentWorkingDirectories.begin()->second;
-        }
-        if (session.agentActive == agentActive && session.agentWorkingDirectory == cwd)
-        {
-            return false;
-        }
-        session.agentActive = agentActive;
-        session.agentWorkingDirectory = std::move(cwd);
-        ++session.updateSequence;
-        _InvalidateGitStatusWorkingDirectoryLocked(session);
-        return true;
     }
 
     void ProviderBroker::Activate(const AttachmentId attachment)
@@ -1043,14 +931,6 @@ namespace Microsoft::Terminal::RichTab::Provider
                 {
                     const auto binary = _gitBinary ? _gitBinary->u8string() : std::u8string{};
                     request.firstPartyFields.insert_or_assign("gitBinary", std::string{ binary.begin(), binary.end() });
-                    if (session.agentActive)
-                    {
-                        request.firstPartyFields.insert_or_assign("agentCwdActive", "true");
-                        if (session.agentWorkingDirectory)
-                        {
-                            request.firstPartyFields.insert_or_assign("agentWorkingDirectory", *session.agentWorkingDirectory);
-                        }
-                    }
                 }
                 request.visibleFields = std::move(visibleFieldsForProvider);
                 if (providerState.running)
@@ -1147,11 +1027,6 @@ namespace Microsoft::Terminal::RichTab::Provider
                     {
                         diagnosticRecord.parseOutcome = ProviderParseOutcome::Valid;
                         diagnosticRecord.returnedFields = _FieldMask(*snapshot);
-                    }
-                    if (const auto status = request.firstPartyFields.find("agentStatusId");
-                        status != request.firstPartyFields.end())
-                    {
-                        snapshot->agentStatus = status->second;
                     }
                 }
                 else
@@ -1357,26 +1232,6 @@ namespace Microsoft::Terminal::RichTab::Provider
                 snapshots.emplace(id, *provider.snapshot);
             }
         }
-        for (const auto& provider : _providers)
-        {
-            if (_IsBuiltInGitStatus(provider))
-            {
-                // Host-owned status must not disappear while Git refreshes or fails.
-                auto& snapshot = snapshots[provider.manifest.id];
-                snapshot.fields.erase("agentStatus");
-                snapshot.agentStatus.clear();
-                if (const auto status = state.context.firstPartyFields.find("agentStatus");
-                    status != state.context.firstPartyFields.end() && !status->second.empty())
-                {
-                    snapshot.fields.emplace("agentStatus", status->second);
-                    if (const auto id = state.context.firstPartyFields.find("agentStatusId");
-                        id != state.context.firstPartyFields.end())
-                    {
-                        snapshot.agentStatus = id->second;
-                    }
-                }
-            }
-        }
         auto visibleFields = _visibleFields;
         if (const auto selection = state.visibleFieldsByAttachment.find(attachment);
             selection != state.visibleFieldsByAttachment.end())
@@ -1405,77 +1260,6 @@ namespace Microsoft::Terminal::RichTab::Provider
             std::move(diagnostics),
             cwdToken
         };
-    }
-
-    std::optional<Presentation> ProviderBroker::OverlayAgentStatus(
-        const std::optional<Presentation>& presentation,
-        const std::wstring_view text,
-        const std::string_view status)
-    {
-        auto result = presentation.value_or(Presentation{});
-        const auto defaultTooltip = result.tooltip.empty() || result.tooltip == result.text;
-        for (auto range = result.agentStatusRanges.rbegin(); range != result.agentStatusRanges.rend(); ++range)
-        {
-            if (range->length == 0 || range->start >= result.text.size() ||
-                range->length > result.text.size() - range->start)
-            {
-                throw std::invalid_argument{ "Invalid agent status text range" };
-            }
-            auto start = range->start;
-            auto length = range->length;
-            if (start + length < result.text.size() && result.text[start + length] == L'\n')
-            {
-                ++length;
-            }
-            else if (start != 0 && result.text[start - 1] == L'\n')
-            {
-                --start;
-                ++length;
-            }
-            const auto end = start + length;
-            for (auto field = result.fieldRanges.begin(); field != result.fieldRanges.end();)
-            {
-                if (field->start >= end)
-                {
-                    field->start -= length;
-                    ++field;
-                }
-                else if (field->start <= start && field->length <= start - field->start)
-                {
-                    ++field;
-                }
-                else
-                {
-                    field = result.fieldRanges.erase(field);
-                }
-            }
-            result.text.erase(start, length);
-        }
-        result.agentStatusRanges.clear();
-        result.agentStatus.clear();
-        if (!text.empty())
-        {
-            const auto prefixLength = text.size() + (result.text.empty() ? 0 : 1);
-            for (auto& field : result.fieldRanges)
-            {
-                field.start += prefixLength;
-            }
-            if (!result.text.empty())
-            {
-                result.text.insert(0, L"\n");
-            }
-            result.text.insert(0, text);
-            result.agentStatusRanges.push_back({ 0, text.size() });
-            result.agentStatus = status;
-            result.fieldRanges.insert(result.fieldRanges.begin(), { "agentStatus", 0, text.size() });
-        }
-        if (result.text.empty())
-        {
-            return std::nullopt;
-        }
-        result.accessibilityText = result.text;
-        result.tooltip = defaultTooltip ? result.text : result.text + L"\n" + result.tooltip;
-        return result;
     }
 
     std::optional<Presentation> ProviderBroker::ComposePresentation(
@@ -1510,11 +1294,6 @@ namespace Microsoft::Terminal::RichTab::Provider
                     if (!valueText.empty())
                     {
                         result.fieldRanges.push_back({ field.id, result.text.size() - valueText.size(), valueText.size() });
-                    }
-                    if (field.id == "agentStatus" && !valueText.empty())
-                    {
-                        result.agentStatusRanges.push_back({ result.text.size() - valueText.size(), valueText.size() });
-                        result.agentStatus = snapshot->second.agentStatus;
                     }
 
                     auto displayName = field.displayName;

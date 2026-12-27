@@ -64,7 +64,6 @@ public:
     std::vector<std::shared_ptr<::AppHost>> GetWindows() const;
     std::vector<winrt::TerminalApp::TerminalPage> GetProtocolPages() const;
     AppHost* GetMostRecentWindow() const noexcept { return _mostRecentWindow(); }
-    void TrackPaneAgentSession(const winrt::hstring& eventJson);
 
 private:
     enum class ActivationIntent

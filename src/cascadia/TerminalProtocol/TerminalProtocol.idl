@@ -30,7 +30,6 @@ namespace Microsoft.Terminal.Protocol
         String Title;
         String Profile;
         Boolean IsActive;
-        Boolean IsAgentPane;
         UInt32 Pid;
         Int32 Rows;
         Int32 Columns;
@@ -43,7 +42,6 @@ namespace Microsoft.Terminal.Protocol
         // shell has not reported its identity.
         String Shell;
         String ShellVersion;
-        String NativeAgentProviderId;
     };
 
     struct PaneOutput

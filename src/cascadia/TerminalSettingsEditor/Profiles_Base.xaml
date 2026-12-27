@@ -33,10 +33,6 @@
                    Visibility="{x:Bind Profile.IsBaseLayer}" />
         <StackPanel Grid.Row="1"
                     Style="{StaticResource SettingsStackStyle}">
-            <TextBlock x:Uid="Profile_AgentIndicator"
-                       Style="{StaticResource DisclaimerStyle}"
-                       Visibility="{x:Bind Profile.IsAgentProfile, Mode=OneWay}" />
-
             <!--  Name  -->
             <!--
                 NOTE: Has/Clear is not bound because we don't want the reset button & override text to appear.
@@ -72,43 +68,6 @@
                             Style="{StaticResource BrowseButtonStyle}" />
                 </StackPanel>
             </local:SettingContainer>
-
-            <local:SettingContainer x:Uid="Profile_AgentModel"
-                                    ClearSettingValue="{x:Bind Profile.ClearAgentProfileModel}"
-                                    CurrentValue="{x:Bind Profile.AgentProfileModel, Mode=OneWay}"
-                                    HasSettingValue="{x:Bind Profile.HasAgentProfileModel, Mode=OneWay}"
-                                    SettingOverrideSource="{x:Bind Profile.AgentProfileModelOverrideSource, Mode=OneWay}"
-                                    Style="{StaticResource ExpanderSettingContainerStyle}"
-                                    Visibility="{x:Bind Profile.IsManagedAgentProfile, Mode=OneWay}">
-                <TextBox IsSpellCheckEnabled="False"
-                         Style="{StaticResource TextBoxSettingStyle}"
-                         Text="{x:Bind Profile.AgentProfileModel, Mode=TwoWay}" />
-            </local:SettingContainer>
-
-            <local:SettingContainer x:Uid="Profile_AgentArguments"
-                                    ClearSettingValue="{x:Bind Profile.ClearAgentProfileArguments}"
-                                    CurrentValue="{x:Bind Profile.AgentProfileArguments, Mode=OneWay}"
-                                    HasSettingValue="{x:Bind Profile.HasAgentProfileArguments, Mode=OneWay}"
-                                    SettingOverrideSource="{x:Bind Profile.AgentProfileArgumentsOverrideSource, Mode=OneWay}"
-                                    Style="{StaticResource ExpanderSettingContainerStyle}"
-                                    Visibility="{x:Bind Profile.IsManagedAgentProfile, Mode=OneWay}">
-                <TextBox IsSpellCheckEnabled="False"
-                         Style="{StaticResource TextBoxSettingStyle}"
-                         Text="{x:Bind Profile.AgentProfileArguments, Mode=TwoWay}" />
-            </local:SettingContainer>
-
-            <local:SettingContainer x:Uid="Profile_AgentResumeArguments"
-                                    ClearSettingValue="{x:Bind Profile.ClearAgentProfileResumeArguments}"
-                                    CurrentValue="{x:Bind Profile.AgentProfileResumeArguments, Mode=OneWay}"
-                                    HasSettingValue="{x:Bind Profile.HasAgentProfileResumeArguments, Mode=OneWay}"
-                                    SettingOverrideSource="{x:Bind Profile.AgentProfileResumeArgumentsOverrideSource, Mode=OneWay}"
-                                    Style="{StaticResource ExpanderSettingContainerStyle}"
-                                    Visibility="{x:Bind Profile.IsAgentProfile, Mode=OneWay}">
-                <TextBox IsSpellCheckEnabled="False"
-                         Style="{StaticResource TextBoxSettingStyle}"
-                         Text="{x:Bind Profile.AgentProfileResumeArguments, Mode=TwoWay}" />
-            </local:SettingContainer>
-
             <!--  Starting Directory  -->
             <local:SettingContainer x:Name="StartingDirectory"
                                     x:Uid="Profile_StartingDirectory"

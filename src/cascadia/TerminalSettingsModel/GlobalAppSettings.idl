@@ -7,7 +7,6 @@ import "Theme.idl";
 import "ColorScheme.idl";
 import "ActionMap.idl";
 import "NewTabMenuEntry.idl";
-import "CustomModelProvider.idl";
 
 namespace Microsoft.Terminal.Settings.Model
 {
@@ -133,53 +132,14 @@ namespace Microsoft.Terminal.Settings.Model
         INHERITABLE_SETTING(Boolean, EnableUnfocusedAcrylic);
         INHERITABLE_SETTING(Boolean, AllowHeadless);
         INHERITABLE_SETTING(String, SearchWebDefaultQueryUrl);
-        INHERITABLE_SETTING(String, AcpAgent);
-        INHERITABLE_SETTING(String, AcpModel);
-        INHERITABLE_SETTING(String, CustomModelSelection);
-        INHERITABLE_SETTING(IVector<CustomModelProvider>, CustomModelProviders);
-        INHERITABLE_SETTING(String, DelegateAgent);
-        INHERITABLE_SETTING(String, DelegateModel);
-        INHERITABLE_SETTING(Boolean, AutoErrorDetectionEnabled);
-        INHERITABLE_SETTING(Boolean, AutoFixEnabled);
-        INHERITABLE_SETTING(Boolean, ShowTokenUsageAndCost);
-        INHERITABLE_SETTING(String, AcpCustomCommand);
         INHERITABLE_SETTING(IVector<String>, SafeUriSchemes);
-        INHERITABLE_SETTING(String, DelegateCustomCommand);
-        INHERITABLE_SETTING(String, AgentPanePosition);
 
-        // AI Integration settings
-        INHERITABLE_SETTING(Boolean, AiCoordinatorEnabled);
-        INHERITABLE_SETTING(String, AiCoordinatorCommandline);
-        INHERITABLE_SETTING(String, AiCoordinatorProfile);
-        INHERITABLE_SETTING(String, AiConfirmationReadOps);
-        INHERITABLE_SETTING(String, AiConfirmationCreateOps);
-        INHERITABLE_SETTING(String, AiConfirmationInputOps);
 
         // Appended at the end of the interface (rather than grouped with
         // TabWidthMode) to keep the ABI stable — inserting in the middle
         // shifts every subsequent method's vtable slot.
         INHERITABLE_SETTING(Int32, TabLayoutVerticalWidth);
         INHERITABLE_SETTING(TabLayout, TabLayout);
-
-        // Policy-aware effective getters — return the setting value after
-        // applying GPO overrides. Consumers should prefer these over the
-        // raw INHERITABLE_SETTING properties for runtime decisions.
-        String EffectiveAcpAgent { get; };
-        String EffectiveDelegateAgent { get; };
-        Boolean EffectiveAutoErrorDetectionEnabled { get; };
-        Boolean EffectiveAutoFixEnabled { get; };
-
-        // Whether GPO policy is actively restricting these settings.
-        // GPO policy indicators.
-        // IsAgentPolicyLocked: AllowedAgents policy is active — agent
-        //   lists are filtered (dropdowns stay enabled, but show fewer options).
-        // IsCustomAgentPolicyLocked: AllowCustomAgents is disabled.
-        // IsAutoFixPolicyLocked / IsAgentSessionHooksPolicyLocked:
-        //   the corresponding option/button is unavailable.
-        Boolean IsAgentPolicyLocked { get; };
-        Boolean IsCustomAgentPolicyLocked { get; };
-        Boolean IsAutoFixPolicyLocked { get; };
-        Boolean IsAgentSessionHooksPolicyLocked { get; };
 
         Windows.Foundation.Collections.IMapView<String, ColorScheme> ColorSchemes();
         void AddColorScheme(ColorScheme scheme);
@@ -195,29 +155,7 @@ namespace Microsoft.Terminal.Settings.Model
 
         Boolean ShouldUsePersistedLayout();
 
-        // Keep new members append-only to preserve existing WinRT vtable slots.
-        INHERITABLE_SETTING(Boolean, AgentPaneYoloMode);
-        Boolean EffectiveAgentPaneYoloMode { get; };
-        Boolean IsYoloModePolicyLocked { get; };
-
-        INHERITABLE_SETTING(IVector<String>, AcpCustomCommands);
-        INHERITABLE_SETTING(IVector<String>, DelegateCustomCommands);
-
-        INHERITABLE_SETTING(Boolean, AgentSessionManagementEnabled);
-        Boolean EffectiveAgentSessionManagementEnabled { get; };
-
-        Boolean ClearAgentPaneYoloModeIfPolicyBlocked();
-        Boolean ClearAgentPaneYoloModeIfUnavailableDefault();
-        Boolean CanEnableAgentPaneYoloMode { get; };
-        Boolean CanEnableAgentPaneYoloModeForAgent(String agentId);
-
-        INHERITABLE_SETTING(Boolean, SidebarShowAgentsOnly);
-        INHERITABLE_SETTING(Boolean, SidebarShowRecentAgentSessions);
-
-        INHERITABLE_SETTING(Boolean, RenderAgentMarkdown);
         INHERITABLE_SETTING(Boolean, SidebarCollapsed);
-
-        INHERITABLE_SETTING(Boolean, AgentProfileStartingDirectoryMigrationCompleted);
 
         // Keep new members append-only to preserve existing WinRT vtable slots.
         INHERITABLE_SETTING(SidebarSide, SidebarSide);

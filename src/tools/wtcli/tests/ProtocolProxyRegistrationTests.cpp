@@ -183,20 +183,16 @@ static void Check(const bool condition, const char* message)
     THROW_HR_IF_MSG(E_UNEXPECTED, !condition, "%hs", message);
 }
 
-static constexpr GUID TestSession{ 0x12345678, 0x9abc, 0x4def, { 0x81, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef } };
 
 static bool EqualBstr(BSTR value, const wchar_t* expected) noexcept
 {
     return value && SysStringLen(value) == wcslen(expected) && wcscmp(value, expected) == 0;
 }
 
-class TestSink final : public Microsoft::WRL::RuntimeClass<Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>, ITerminalProtocolEventSink, ITerminalProtocolNativeAgent>
+class TestSink final : public Microsoft::WRL::RuntimeClass<Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>, ITerminalProtocolEventSink>
 {
 public:
     std::atomic<bool> received{ false };
-    std::atomic<bool> tabReceived{ false };
-    std::atomic<bool> splitReceived{ false };
-    std::atomic<bool> nativeResumeReceived{ false };
 
     HRESULT STDMETHODCALLTYPE OnEvent(BSTR text) noexcept override
     {
@@ -204,43 +200,6 @@ public:
         return received ? S_OK : E_INVALIDARG;
     }
 
-    HRESULT STDMETHODCALLTYPE CreateAgentCliTab(MIDL_uhyper windowId, BSTR profile, BSTR commandline, BSTR title, BSTR startingDirectory,
-                                               boolean suppressAppTitle, boolean background, BSTR providerId, BSTR* json) noexcept override
-    {
-        RETURN_HR_IF_NULL(E_POINTER, json);
-        *json = nullptr;
-        tabReceived = windowId == 0x123456789abcdef0ULL &&
-                      EqualBstr(profile, L"test profile") && EqualBstr(commandline, L"synthetic --argument \"two words\"") &&
-                      EqualBstr(title, L"Agent \u03a9") && EqualBstr(startingDirectory, L"C:\\synthetic directory") &&
-                      suppressAppTitle == 1 && background == 0 && EqualBstr(providerId, L"copilot");
-        RETURN_HR_IF(E_INVALIDARG, !tabReceived);
-        *json = SysAllocString(L"{\"synthetic\":\"tab\",\"id\":42}");
-        return *json ? S_OK : E_OUTOFMEMORY;
-    }
-
-    HRESULT STDMETHODCALLTYPE SplitAgentCliPane(GUID sessionId, BSTR direction, float size, BSTR profile, BSTR commandline,
-                                               boolean background, BSTR providerId, BSTR* json) noexcept override
-    {
-        RETURN_HR_IF_NULL(E_POINTER, json);
-        *json = nullptr;
-        splitReceived = sessionId == TestSession && EqualBstr(direction, L"right") && size == 0.375f &&
-                        EqualBstr(profile, L"test profile") && EqualBstr(commandline, L"synthetic --argument \"two words\"") &&
-                        background == 1 && EqualBstr(providerId, L"copilot");
-        RETURN_HR_IF(E_INVALIDARG, !splitReceived);
-        *json = SysAllocString(L"{\"synthetic\":\"pane\",\"id\":73}");
-        return *json ? S_OK : E_OUTOFMEMORY;
-    }
-
-    HRESULT STDMETHODCALLTYPE CreateNativeProfileResumeTab(MIDL_uhyper windowId, BSTR eventJson, BSTR* json) noexcept override
-    {
-        RETURN_HR_IF_NULL(E_POINTER, json);
-        *json = nullptr;
-        nativeResumeReceived = windowId == 0x123456789abcdef0ULL &&
-                               EqualBstr(eventJson, L"{\"params\":{\"request_id\":\"owned\",\"session_id\":\"external\"}}");
-        RETURN_HR_IF(E_INVALIDARG, !nativeResumeReceived);
-        *json = SysAllocString(L"{\"request_id\":\"owned\",\"success\":true,\"result\":{\"session_id\":\"created-pane\",\"tab_id\":\"created-tab\"}}");
-        return *json ? S_OK : E_OUTOFMEMORY;
-    }
 };
 
 int wmain(int argc, wchar_t** argv)
@@ -472,32 +431,6 @@ try
             wil::unique_bstr message{ SysAllocString(L"package-local callback") };
             THROW_IF_NULL_ALLOC(message);
             THROW_IF_FAILED(proxy->OnEvent(message.get()));
-            Microsoft::WRL::ComPtr<ITerminalProtocolNativeAgent> nativeAgent;
-            THROW_IF_FAILED(proxy.As(&nativeAgent));
-            const auto allocate = [](const wchar_t* value) {
-                wil::unique_bstr result{ SysAllocString(value) };
-                THROW_IF_NULL_ALLOC(result);
-                return result;
-            };
-            auto profile = allocate(L"test profile");
-            auto commandline = allocate(L"synthetic --argument \"two words\"");
-            auto title = allocate(L"Agent \u03a9");
-            auto directory = allocate(L"C:\\synthetic directory");
-            auto provider = allocate(L"copilot");
-            auto direction = allocate(L"right");
-            wil::unique_bstr tabJson;
-            THROW_IF_FAILED(nativeAgent->CreateAgentCliTab(0x123456789abcdef0ULL, profile.get(), commandline.get(), title.get(),
-                                                         directory.get(), 1, 0, provider.get(), tabJson.put()));
-            Check(EqualBstr(tabJson.get(), L"{\"synthetic\":\"tab\",\"id\":42}"), "Native agent tab JSON crossed apartments");
-            wil::unique_bstr splitJson;
-            THROW_IF_FAILED(nativeAgent->SplitAgentCliPane(TestSession, direction.get(), 0.375f, profile.get(), commandline.get(),
-                                                         1, provider.get(), splitJson.put()));
-            Check(EqualBstr(splitJson.get(), L"{\"synthetic\":\"pane\",\"id\":73}"), "Native agent pane JSON crossed apartments");
-            auto resumeRequest = allocate(L"{\"params\":{\"request_id\":\"owned\",\"session_id\":\"external\"}}");
-            wil::unique_bstr resumeJson;
-            THROW_IF_FAILED(nativeAgent->CreateNativeProfileResumeTab(0x123456789abcdef0ULL, resumeRequest.get(), resumeJson.put()));
-            Check(EqualBstr(resumeJson.get(), L"{\"request_id\":\"owned\",\"success\":true,\"result\":{\"session_id\":\"created-pane\",\"tab_id\":\"created-tab\"}}"),
-                  "Native resume correlated receipt crossed apartments as a direct result");
             callbackResult = S_OK;
         }
         catch (...)
@@ -508,10 +441,9 @@ try
     worker.join(); // The test runner imposes a process deadline.
     THROW_IF_FAILED(callbackResult);
     Check(sink->received, "Callback crossed apartments through the local proxy");
-    Check(sink->tabReceived && sink->splitReceived, "Both native agent calls crossed apartments with intact arguments");
     THROW_IF_FAILED(registration.Unregister());
     THROW_IF_FAILED(registration.Unregister());
-    std::puts("PASS: package and injected token policy, registration failure/retry ledger, scoped retry, local factory, exact metadata IID set, sentinel overrides, callback and native agent marshaling");
+    std::puts("PASS: package and injected token policy, registration failure/retry ledger, scoped retry, local factory, exact metadata IID set, sentinel overrides, callback marshaling");
     return 0;
 }
 catch (...)

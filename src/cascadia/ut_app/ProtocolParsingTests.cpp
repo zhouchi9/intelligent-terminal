@@ -4,7 +4,6 @@
 #include "precomp.h"
 
 #include "../TerminalProtocol/ProtocolParsing.h"
-#include "../../tools/wtcli/wtcli_functions.h"
 #include "../inc/TerminalProtocolEnvironment.h"
 
 using namespace WEX::TestExecution;
@@ -17,141 +16,16 @@ namespace TerminalAppUnitTests
         TEST_CLASS(ProtocolParsingTests);
 
         TEST_METHOD(DefaultPasteRequestUsesDirectRoute);
-        TEST_METHOD(AgentContextMenuDoesNotBroadcastSelectionRequests);
-        TEST_METHOD(AgentAvailabilityUsesDirectRoute);
-        TEST_METHOD(AgentInstallationNotifiesPageAndSubscribers);
-        TEST_METHOD(AgentSessionsRetiredUsesDirectRoute);
         TEST_METHOD(SessionRegistryChangedUsesDirectRoute);
         TEST_METHOD(RestartRequestIdentityIsStampedOnce);
         TEST_METHOD(BoundedCommandPreservesUtf8Characters);
         TEST_METHOD(BoundedBufferTailAppliesLineAndCharacterLimits);
         TEST_METHOD(BoundedBufferTailPreservesBlankLines);
         TEST_METHOD(CapabilitySupportDistinguishesUnsupportedFromMalformed);
-        TEST_METHOD(HookCwdUsesOnlyOwningPaneMetadata);
-        TEST_METHOD(HookCwdPreservesProviderWorkspaceAndExecutionSource);
-        TEST_METHOD(OversizedOpenCodeHooksRetainTitle);
-        TEST_METHOD(OversizedCopilotHooksRetainNotificationType);
-        TEST_METHOD(OversizedCopilotHooksRetainTimestamp);
-        TEST_METHOD(OversizedOpenCodeBindingRetainsRunningState);
-        TEST_METHOD(OversizedCwdChangeRetainsNewDirectory);
         TEST_METHOD(HostClsidOverridesStaleEnvironment);
         TEST_METHOD(UnpublishedStartupRemovesInheritedClsid);
     };
 
-    void ProtocolParsingTests::OversizedCopilotHooksRetainNotificationType()
-    {
-        for (const auto* typeKey : { "notificationType", "notification_type" })
-        {
-            Json::Value payload;
-            payload["sessionId"] = "copilot-session";
-            payload[typeKey] = "shell_completed";
-            payload["message"] = std::string(wtcli::kMaxHookEventChars, 'x');
-            Json::StreamWriterBuilder writer;
-            writer["indentation"] = "";
-            Json::Value event;
-            VERIFY_IS_TRUE(wtcli::BuildAgentHookEventJson("agent.notification", "copilot", Json::writeString(writer, payload), "pane-a", "", event));
-            const auto& reduced = event["params"]["payload"];
-            VERIFY_IS_TRUE(reduced["_truncated"].asBool());
-            VERIFY_ARE_EQUAL("shell_completed", reduced[typeKey].asString());
-            VERIFY_IS_TRUE(Json::writeString(writer, event).size() <= wtcli::kMaxHookEventChars);
-        }
-    }
-
-    void ProtocolParsingTests::OversizedCopilotHooksRetainTimestamp()
-    {
-        for (const auto* eventType : { "agent.notification", "agent.tool.finished" })
-        {
-            for (const auto& timestamp : { Json::Value{ Json::UInt64{ 1792473545608 } }, Json::Value{ "2026-10-20T05:19:05.580Z" } })
-            {
-                Json::Value payload;
-                payload["session_id"] = "copilot-session";
-                payload["timestamp"] = timestamp;
-                payload["message"] = std::string(wtcli::kMaxHookEventChars, 'x');
-                Json::StreamWriterBuilder writer;
-                writer["indentation"] = "";
-                Json::Value event;
-                VERIFY_IS_TRUE(wtcli::BuildAgentHookEventJson(eventType, "copilot", Json::writeString(writer, payload), "pane-a", "", event));
-                const auto& reduced = event["params"]["payload"];
-                VERIFY_IS_TRUE(reduced["_truncated"].asBool());
-                VERIFY_ARE_EQUAL(Json::writeString(writer, timestamp), Json::writeString(writer, reduced["timestamp"]));
-                VERIFY_IS_TRUE(Json::writeString(writer, event).size() <= wtcli::kMaxHookEventChars);
-            }
-        }
-    }
-
-    void ProtocolParsingTests::OversizedOpenCodeHooksRetainTitle()
-    {
-        Json::Value payload;
-        payload["session_id"] = "opencode-session";
-        payload["cwd"] = "C:\\repo";
-        payload["pane_owner"] = false;
-        const std::string expected(wtcli::kMaxRetainedFieldChars - 1, 'x');
-        payload["title"] = expected + "\xE4\xB8\xAD" + std::string(wtcli::kMaxHookEventChars, 'y');
-        Json::StreamWriterBuilder writer;
-        writer["indentation"] = "";
-        const auto input = Json::writeString(writer, payload);
-        VERIFY_IS_TRUE(input.size() > wtcli::kMaxHookEventChars);
-
-        Json::Value event;
-        VERIFY_IS_TRUE(wtcli::BuildAgentHookEventJson("agent.session.start", "opencode", input, "pane-a", "", event));
-        const auto& reduced = event["params"]["payload"];
-        VERIFY_IS_TRUE(reduced["_truncated"].asBool());
-        VERIFY_ARE_EQUAL(expected, reduced["title"].asString());
-        VERIFY_IS_FALSE(reduced["pane_owner"].asBool());
-        VERIFY_ARE_EQUAL("opencode-session", event["params"]["agent_session_id"].asString());
-        VERIFY_ARE_EQUAL("pane-a", event["params"]["pane_id"].asString());
-        VERIFY_IS_TRUE(Json::writeString(writer, event).size() <= wtcli::kMaxHookEventChars);
-
-        payload["title"] = "Small \xE4\xB8\xAD";
-        VERIFY_IS_TRUE(wtcli::BuildAgentHookEventJson("agent.session.start", "opencode", Json::writeString(writer, payload), "pane-a", "", event));
-        VERIFY_ARE_EQUAL(payload["title"].asString(), event["params"]["payload"]["title"].asString());
-        VERIFY_IS_FALSE(event["params"]["payload"]["pane_owner"].asBool());
-        VERIFY_IS_FALSE(event["params"]["payload"].isMember("_truncated"));
-    }
-
-    void ProtocolParsingTests::OversizedCwdChangeRetainsNewDirectory()
-    {
-        Json::Value payload;
-        payload["session_id"] = "opencode-session";
-        payload["cwd"] = "C:\\old";
-        payload["new_cwd"] = "D:\\new";
-        payload["unrelated"] = std::string(wtcli::kMaxHookEventChars, 'x');
-        Json::StreamWriterBuilder writer;
-        writer["indentation"] = "";
-
-        Json::Value event;
-        VERIFY_IS_TRUE(wtcli::BuildAgentHookEventJson(
-            "agent.cwd.changed", "opencode", Json::writeString(writer, payload), "pane-a", "", event));
-        const auto& reduced = event["params"]["payload"];
-        VERIFY_IS_TRUE(reduced["_truncated"].asBool());
-        VERIFY_ARE_EQUAL("C:\\old", reduced["cwd"].asString());
-        VERIFY_ARE_EQUAL("D:\\new", reduced["new_cwd"].asString());
-        VERIFY_IS_FALSE(reduced.isMember("unrelated"));
-        VERIFY_IS_TRUE(Json::writeString(writer, event).size() <= wtcli::kMaxHookEventChars);
-    }
-
-    void ProtocolParsingTests::OversizedOpenCodeBindingRetainsRunningState()
-    {
-        Json::Value payload;
-        payload["session_id"] = "opencode-session";
-        payload["cwd"] = "C:\\repo";
-        payload["title"] = std::string(wtcli::kMaxHookEventChars, 'x');
-        Json::StreamWriterBuilder writer;
-        writer["indentation"] = "";
-
-        for (const bool running : { false, true })
-        {
-            payload["running"] = running;
-            Json::Value event;
-            VERIFY_IS_TRUE(wtcli::BuildAgentHookEventJson(
-                "agent.session.start", "opencode", Json::writeString(writer, payload), "pane-a", "", event));
-            const auto& reduced = event["params"]["payload"];
-            VERIFY_IS_TRUE(reduced["_truncated"].asBool());
-            VERIFY_IS_TRUE(reduced["running"].isBool());
-            VERIFY_ARE_EQUAL(running, reduced["running"].asBool());
-            VERIFY_IS_TRUE(Json::writeString(writer, event).size() <= wtcli::kMaxHookEventChars);
-        }
-    }
 
     void ProtocolParsingTests::UnpublishedStartupRemovesInheritedClsid()
     {
@@ -230,60 +104,6 @@ namespace TerminalAppUnitTests
 
         VERIFY_ARE_EQUAL(SendEventRoute::DefaultPaste, route);
         VERIFY_ARE_EQUAL("request_default_paste", event["method"].asString());
-    }
-
-    void ProtocolParsingTests::AgentContextMenuDoesNotBroadcastSelectionRequests()
-    {
-        Json::Value event;
-        const auto route = ClassifySendEvent(
-            R"({"type":"event","method":"agent_context_menu","params":{"action":"show","window_id":"1","tab_id":"tab-a","pane_id":"pane-a","epoch":"helper-a","sequence":1,"token":"selection-a","has_selection":true}})",
-            event);
-        VERIFY_ARE_EQUAL(SendEventRoute::AgentContextMenu, route);
-        VERIFY_ARE_EQUAL("show", event["params"]["action"].asString());
-    }
-
-    void ProtocolParsingTests::AgentAvailabilityUsesDirectRoute()
-    {
-        Json::Value event;
-        const auto route = ClassifySendEvent(
-            R"({"type":"event","method":"agent_availability_changed","params":{"agent_id":"copilot","tab_id":"tab-a"}})",
-            event);
-
-        VERIFY_ARE_EQUAL(SendEventRoute::AgentAvailability, route);
-        VERIFY_ARE_EQUAL("copilot", event["params"]["agent_id"].asString());
-    }
-
-    void ProtocolParsingTests::AgentSessionsRetiredUsesDirectRoute()
-    {
-        Json::Value event;
-        const auto route = ClassifySendEvent(
-            R"({"type":"event","method":"agent_sessions_retired","params":{"operation_id":"123-1","success":true,"reason":"restart_agent_stack","failed_tabs":[]}})",
-            event);
-
-        VERIFY_ARE_EQUAL(SendEventRoute::AgentSessionsRetired, route);
-        VERIFY_ARE_EQUAL("123-1", event["params"]["operation_id"].asString());
-    }
-
-    void ProtocolParsingTests::AgentInstallationNotifiesPageAndSubscribers()
-    {
-        Json::Value event;
-        VERIFY_ARE_EQUAL(
-            SendEventRoute::AgentInstallation,
-            ClassifySendEvent(
-                R"({"type":"event","method":"agent_availability_changed","params":{"agent_id":"copilot","tab_id":"tab-a","installation_completed":true}})",
-                event));
-        VERIFY_ARE_EQUAL("agent_availability_changed", event["method"].asString());
-        VERIFY_ARE_EQUAL("copilot", event["params"]["agent_id"].asString());
-        VERIFY_ARE_EQUAL("tab-a", event["params"]["tab_id"].asString());
-
-        for (const auto* payload : {
-                 R"({"method":"agent_availability_changed","params":{"installation_completed":false}})",
-                 R"({"method":"agent_availability_changed","params":{"installation_completed":"true"}})",
-                 R"({"method":"agent_availability_changed","params":null})",
-                 R"({"method":"agent_availability_changed"})" })
-        {
-            VERIFY_ARE_EQUAL(SendEventRoute::AgentAvailability, ClassifySendEvent(payload, event));
-        }
     }
 
     void ProtocolParsingTests::SessionRegistryChangedUsesDirectRoute()
@@ -431,58 +251,5 @@ namespace TerminalAppUnitTests
         VERIFY_ARE_EQUAL("error", terminated.content);
         VERIFY_ARE_EQUAL(1, terminated.lineCount);
         VERIFY_IS_FALSE(terminated.truncated);
-    }
-
-    void ProtocolParsingTests::HookCwdUsesOnlyOwningPaneMetadata()
-    {
-        Json::Value event;
-        VERIFY_IS_TRUE(wtcli::BuildAgentHookEventJson(
-            "agent.prompt.submit", "antigravity", R"({"conversationId":"cwd-regression","workspacePaths":[],"transcriptPath":"/fixture/antigravity-cli/transcript.jsonl","artifactDirectoryPath":"private-provider-metadata"})", "owning-pane", "", event));
-        Json::Value pane;
-        pane["cwd"] = "C:\\cli-workspace";
-        pane["title"] = "private-pane-metadata";
-        wtcli::ApplyAgentHookPaneCwd(event["params"]["payload"], pane, false);
-        VERIFY_ARE_EQUAL("C:\\cli-workspace", event["params"]["payload"]["cwd"].asString());
-        VERIFY_ARE_EQUAL("cwd-regression", event["params"]["agent_session_id"].asString());
-        VERIFY_ARE_EQUAL("owning-pane", event["params"]["pane_id"].asString());
-        Json::StreamWriterBuilder writer;
-        const auto serialized = Json::writeString(writer, event);
-        VERIFY_ARE_EQUAL(std::string::npos, serialized.find("private-provider-metadata"));
-        VERIFY_ARE_EQUAL(std::string::npos, serialized.find("private-pane-metadata"));
-    }
-
-    void ProtocolParsingTests::HookCwdPreservesProviderWorkspaceAndExecutionSource()
-    {
-        Json::Value payload{ Json::objectValue };
-        Json::Value pane;
-        pane["cwd"] = "/cli-workspace";
-        wtcli::ApplyAgentHookPaneCwd(payload, pane, true);
-        VERIFY_ARE_EQUAL("/cli-workspace", payload["cwd"].asString());
-
-        payload["cwd"] = "/provider-workspace";
-        wtcli::ApplyAgentHookPaneCwd(payload, pane, true);
-        VERIFY_ARE_EQUAL("/provider-workspace", payload["cwd"].asString());
-
-        payload = Json::Value{ Json::objectValue };
-        pane["cwd"] = "C:\\windows-launcher";
-        wtcli::ApplyAgentHookPaneCwd(payload, pane, true);
-        VERIFY_IS_FALSE(payload.isMember("cwd"));
-        pane["cwd"] = "/linux-workspace";
-        wtcli::ApplyAgentHookPaneCwd(payload, pane, false);
-        VERIFY_IS_FALSE(payload.isMember("cwd"));
-        for (const auto cwd : { Json::Value{}, Json::Value{ 42 }, Json::Value{ "" }, Json::Value{ "relative" } })
-        {
-            pane["cwd"] = cwd;
-            wtcli::ApplyAgentHookPaneCwd(payload, pane, false);
-            wtcli::ApplyAgentHookPaneCwd(payload, pane, true);
-            VERIFY_IS_FALSE(payload.isMember("cwd"));
-        }
-        for (const auto cwd : { "C:/cli-workspace", "\\\\server\\share\\cli-workspace" })
-        {
-            payload = Json::Value{ Json::objectValue };
-            pane["cwd"] = cwd;
-            wtcli::ApplyAgentHookPaneCwd(payload, pane, false);
-            VERIFY_ARE_EQUAL(std::string{ cwd }, payload["cwd"].asString());
-        }
     }
 }

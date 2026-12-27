@@ -41,7 +41,7 @@ class WindowEmperor;
 // failures. Complex results cross the wire as JSON (BSTR); the per-method logic
 // and the UI-thread-marshaled page queries are unchanged from the WinRT server.
 struct __declspec(uuid(__CLSID_TerminalProtocolServer))
-TerminalProtocolComServer : public Microsoft::WRL::RuntimeClass<Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::RuntimeClassType::ClassicCom>, ITerminalProtocol, ITerminalProtocolNativeAgent>
+TerminalProtocolComServer : public Microsoft::WRL::RuntimeClass<Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::RuntimeClassType::ClassicCom>, ITerminalProtocol>
 {
     ~TerminalProtocolComServer();
 
@@ -67,9 +67,6 @@ TerminalProtocolComServer : public Microsoft::WRL::RuntimeClass<Microsoft::WRL::
     STDMETHODIMP SendEvent(BSTR eventJson) override;
     STDMETHODIMP GetPaneContext(GUID sourceSessionId, boolean hasExplicitSource, long maxLines, long maxCharacters, BSTR* json) override;
     STDMETHODIMP ListProfiles(BSTR* json) override;
-    STDMETHODIMP CreateAgentCliTab(unsigned __int64 windowId, BSTR profile, BSTR commandline, BSTR title, BSTR startingDirectory, boolean suppressAppTitle, boolean background, BSTR providerId, BSTR* json) override;
-    STDMETHODIMP SplitAgentCliPane(GUID sessionId, BSTR direction, float size, BSTR profile, BSTR commandline, boolean background, BSTR providerId, BSTR* json) override;
-    STDMETHODIMP CreateNativeProfileResumeTab(unsigned __int64 windowId, BSTR eventJson, BSTR* json) override;
 
     // Static setup — must be called before s_StartListening().
     static void s_setEmperor(WindowEmperor* emperor) noexcept;
@@ -85,8 +82,8 @@ TerminalProtocolComServer : public Microsoft::WRL::RuntimeClass<Microsoft::WRL::
     static void s_NotifyEventToComClients(const std::string& eventJson);
 
 private:
-    HRESULT _CreateTab(unsigned __int64 windowId, BSTR profile, BSTR commandline, BSTR title, BSTR startingDirectory, boolean suppressAppTitle, boolean background, const winrt::hstring& nativeAgentProviderId, BSTR* json);
-    HRESULT _SplitPane(GUID sessionId, BSTR direction, float size, BSTR profile, BSTR commandline, boolean background, const winrt::hstring& nativeAgentProviderId, BSTR* json);
+    HRESULT _CreateTab(unsigned __int64 windowId, BSTR profile, BSTR commandline, BSTR title, BSTR startingDirectory, boolean suppressAppTitle, boolean background, BSTR* json);
+    HRESULT _SplitPane(GUID sessionId, BSTR direction, float size, BSTR profile, BSTR commandline, boolean background, BSTR* json);
     // ── Per-subscriber asynchronous event delivery (issue #239) ──
     //
     // Each connected client (= one instance) owns a bounded FIFO queue drained
@@ -141,25 +138,7 @@ private:
 
     // Per-method UI-thread dispatch helpers (unchanged from the WinRT server;
     // they marshal SendEvent payloads onto each window's TerminalPage).
-    static void _dispatchAutofixStateToPage(const winrt::hstring& eventJson);
-    static void _dispatchAgentStatusToPage(const winrt::hstring& eventJson);
-    static void _dispatchAgentAvailabilityToPage(const winrt::hstring& eventJson);
-    static void _dispatchAgentSwitchToPage(const winrt::hstring& eventJson);
-    static void _dispatchCloseAgentPaneToPage(const winrt::hstring& eventJson);
     static void _dispatchDefaultPasteToPage(const winrt::hstring& eventJson);
-    static void _dispatchAgentContextMenuToPage(const winrt::hstring& eventJson);
-    static void _dispatchAgentStateChangedToPage(const winrt::hstring& eventJson);
-    static void _dispatchResumeInNewAgentTabToPage(const winrt::hstring& eventJson);
-    struct NativeHookOrigin
-    {
-        wil::unique_handle root;
-        wil::unique_handle agent;
-    };
-    static std::shared_ptr<NativeHookOrigin> _verifyNativeHookOrigin(const Json::Value& params) noexcept;
-    static void _dispatchPaneAgentSessionToPage(const winrt::hstring& eventJson, winrt::guid paneId = {}, const std::shared_ptr<NativeHookOrigin>& origin = {});
-    static void _dispatchAgentChipTargetToPage(const winrt::hstring& eventJson);
-    static void _dispatchRestartAgentStackToPage(const winrt::hstring& eventJson);
-    static void _dispatchAgentSessionsRetiredToPage(const winrt::hstring& eventJson);
     static void _dispatchSessionRegistryChangedToPage(const winrt::hstring& eventJson);
 
     static WindowEmperor* s_emperor;

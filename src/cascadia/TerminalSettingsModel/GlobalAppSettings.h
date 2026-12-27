@@ -24,7 +24,6 @@ Author(s):
 #include "ColorScheme.h"
 #include "Theme.h"
 #include "NewTabMenuEntry.h"
-#include "CustomModelProvider.h"
 #include "RemainingProfilesEntry.h"
 
 // fwdecl unittest classes
@@ -32,13 +31,6 @@ namespace SettingsModelUnitTests
 {
     class DeserializationTests;
     class ColorSchemeTests;
-};
-
-// Forward declaration so we can declare the test-hook signature below
-// without pulling in AgentPolicy.h from this widely-included header.
-namespace Microsoft::Terminal::Settings::Model::AgentPolicy
-{
-    struct PolicySnapshot;
 };
 
 namespace winrt::Microsoft::Terminal::Settings::Model::implementation
@@ -87,38 +79,6 @@ namespace winrt::Microsoft::Terminal::Settings::Model::implementation
         void ResolveMediaResources(const Model::MediaResourceResolver& resolver);
 
         winrt::hstring SourceBasePath;
-
-        // ── Policy-aware effective getters ───────────────────────────────
-        // These return the user setting value after applying GPO policy
-        // overrides. If the selected agent is blocked by policy, returns
-        // empty. If a feature is blocked by policy, returns false.
-        hstring EffectiveAcpAgent() const;
-        hstring EffectiveDelegateAgent() const;
-        bool EffectiveAutoErrorDetectionEnabled() const;
-        bool EffectiveAutoFixEnabled() const;
-        bool EffectiveAgentSessionManagementEnabled() const;
-        bool EffectiveAgentPaneYoloMode() const;
-        bool CanEnableAgentPaneYoloMode() const;
-        bool CanEnableAgentPaneYoloModeForAgent(const winrt::hstring& agentId) const;
-        bool ClearAgentPaneYoloModeIfUnavailableDefault();
-        bool ClearAgentPaneYoloModeIfPolicyBlocked();
-
-        // Whether GPO policy is actively restricting these settings.
-        bool IsAgentPolicyLocked() const;
-        bool IsCustomAgentPolicyLocked() const;
-        bool IsAutoFixPolicyLocked() const;
-        bool IsAgentSessionHooksPolicyLocked() const;
-        bool IsYoloModePolicyLocked() const;
-
-        // ── Test-only seam ──────────────────────────────────────────────
-        // Replace the SettingsModel DLL's cached AgentPolicy snapshot
-        // with a test-controlled value. Compiled into SettingsModel.dll
-        // so writes target the same `s_snapshot` that
-        // EffectiveAcpAgent / EffectiveDelegateAgent read. Pair every
-        // call with _TestHookResetAgentPolicy() in test cleanup.
-        // NOT for production use.
-        static void _TestHookSetAgentPolicy(std::shared_ptr<const ::Microsoft::Terminal::Settings::Model::AgentPolicy::PolicySnapshot> snap);
-        static void _TestHookResetAgentPolicy();
 
         INHERITABLE_SETTING(Model::GlobalAppSettings, hstring, UnparsedDefaultProfile, L"");
 

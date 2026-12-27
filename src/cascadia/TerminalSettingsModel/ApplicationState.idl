@@ -50,8 +50,6 @@ namespace Microsoft.Terminal.Settings.Model
         Windows.Foundation.Collections.IVector<InfoBarMessage> DismissedMessages;
         Windows.Foundation.Collections.IVector<String> AllowedCommandlines;
 
-        Boolean AgentFreCompleted;
-        Boolean AgentWelcomeShown;
 
         Boolean SidebarLayoutMigrationCompleted;
         Boolean SidebarIntroductionShown;
@@ -62,9 +60,6 @@ namespace Microsoft.Terminal.Settings.Model
         String SidebarRolloutAssignment { get; };
         Guid FeatureRolloutId { get; };
 
-        Boolean AgentProfilesIntroductionShown;
-        UInt64 TryBeginAgentProfilesIntroduction();
-        void EndAgentProfilesIntroduction(UInt64 claim, Boolean dismissed);
 
         Boolean SidebarRecentSessionsExpanded;
     }

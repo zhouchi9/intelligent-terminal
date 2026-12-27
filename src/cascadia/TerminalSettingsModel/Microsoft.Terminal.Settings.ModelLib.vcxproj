@@ -25,9 +25,6 @@
     <ClInclude Include="NewTabMenuEntry.h">
       <DependentUpon>NewTabMenuEntry.idl</DependentUpon>
     </ClInclude>
-    <ClInclude Include="CustomModelProvider.h">
-      <DependentUpon>CustomModelProvider.idl</DependentUpon>
-    </ClInclude>
     <ClInclude Include="SeparatorEntry.h">
       <DependentUpon>NewTabMenuEntry.idl</DependentUpon>
     </ClInclude>
@@ -55,9 +52,6 @@
       <DependentUpon>DefaultTerminal.idl</DependentUpon>
     </ClInclude>
     <ClInclude Include="pch.h" />
-    <ClInclude Include="AcpRuntimeState.h">
-      <DependentUpon>AcpRuntimeState.idl</DependentUpon>
-    </ClInclude>
     <ClInclude Include="ActionArgs.h">
       <DependentUpon>ActionArgs.idl</DependentUpon>
     </ClInclude>
@@ -88,7 +82,6 @@
     <ClInclude Include="GlobalAppSettings.h">
       <DependentUpon>GlobalAppSettings.idl</DependentUpon>
     </ClInclude>
-    <ClInclude Include="..\inc\AgentPolicy.h" />
     <ClInclude Include="IInheritable.h" />
     <ClInclude Include="MTSMSettings.h" />
     <ClInclude Include="IDynamicProfileGenerator.h" />
@@ -110,7 +103,6 @@
     <ClInclude Include="EnumMappings.h">
       <DependentUpon>EnumMappings.idl</DependentUpon>
     </ClInclude>
-    <ClInclude Include="SettingsTelemetry.h" />
     <ClInclude Include="SettingsTypes.h" />
     <ClInclude Include="TerminalSettingsSerializationHelpers.h" />
     <ClInclude Include="TerminalWarnings.h">
@@ -121,7 +113,6 @@
     <ClInclude Include="VsSetupConfiguration.h" />
     <ClInclude Include="WslDistroGenerator.h" />
     <ClInclude Include="SshHostGenerator.h" />
-    <ClInclude Include="AgentProfileGenerator.h" />
     <ClInclude Include="ModelSerializationHelpers.h" />
   </ItemGroup>
   <!-- ========================= Cpp Files ======================== -->
@@ -133,9 +124,6 @@
     <ClCompile Include="init.cpp" />
     <ClCompile Include="pch.cpp">
       <PrecompiledHeader>Create</PrecompiledHeader>
-    </ClCompile>
-    <ClCompile Include="AcpRuntimeState.cpp">
-      <DependentUpon>AcpRuntimeState.idl</DependentUpon>
     </ClCompile>
     <ClCompile Include="ActionAndArgs.cpp">
       <DependentUpon>ActionArgs.idl</DependentUpon>
@@ -168,7 +156,6 @@
     <ClCompile Include="Command.cpp">
       <DependentUpon>Command.idl</DependentUpon>
     </ClCompile>
-    <ClCompile Include="AgentPolicy.cpp" />
     <ClCompile Include="DynamicProfileUtils.cpp" />
     <ClCompile Include="FileUtils.cpp" />
     <ClCompile Include="GlobalAppSettings.cpp">
@@ -192,9 +179,6 @@
     </ClCompile>
     <ClCompile Include="NewTabMenuEntry.cpp">
       <DependentUpon>NewTabMenuEntry.idl</DependentUpon>
-    </ClCompile>
-    <ClCompile Include="CustomModelProvider.cpp">
-      <DependentUpon>CustomModelProvider.idl</DependentUpon>
     </ClCompile>
     <ClCompile Include="SeparatorEntry.cpp">
       <DependentUpon>NewTabMenuEntry.idl</DependentUpon>
@@ -223,20 +207,17 @@
     <ClCompile Include="VsSetupConfiguration.cpp" />
     <ClCompile Include="WslDistroGenerator.cpp" />
     <ClCompile Include="SshHostGenerator.cpp" />
-    <ClCompile Include="AgentProfileGenerator.cpp" />
     <ClCompile Include="TestHooks.cpp" />
     <ClCompile Include="$(GeneratedFilesDir)module.g.cpp" />
   </ItemGroup>
   <!-- ========================= idl Files ======================== -->
   <ItemGroup>
-    <Midl Include="AcpRuntimeState.idl" />
     <Midl Include="ActionArgs.idl" />
     <Midl Include="ActionMap.idl" />
     <Midl Include="ApplicationState.idl" />
     <Midl Include="CascadiaSettings.idl" />
     <Midl Include="ColorScheme.idl" />
     <Midl Include="NewTabMenuEntry.idl" />
-    <Midl Include="CustomModelProvider.idl" />
     <Midl Include="Theme.idl" />
     <Midl Include="Command.idl" />
     <Midl Include="DefaultTerminal.idl" />

@@ -16,14 +16,10 @@
 #include "VisualStudioGenerator.h"
 #include "WslDistroGenerator.h"
 #include "SshHostGenerator.h"
-#include "AgentProfileGenerator.h"
-#include "../inc/AgentProfileUtils.h"
 
 #include "ApplicationState.h"
-#include "../inc/AgentPolicy.h"
 #include "DefaultTerminal.h"
 #include "FileUtils.h"
-#include "SettingsTelemetry.h"
 
 #include "ProfileEntry.h"
 #include "FolderEntry.h"
@@ -186,11 +182,6 @@ SettingsLoader::SettingsLoader(const std::string_view& userJSON, const std::stri
         }
     }
 
-    // Load agent-related GPO policies (AllowedAgents, AllowCustomAgents, etc.)
-    // from the same registry path. Consumers use AgentPolicy::IsAgentAllowed()
-    // and friends instead of reading the registry directly.
-    ::Microsoft::Terminal::Settings::Model::AgentPolicy::Reload();
-
     // See member description of _userProfileCount.
     _userProfileCount = userSettings.profiles.size();
 }
@@ -232,7 +223,6 @@ void SettingsLoader::GenerateProfiles()
     generateProfiles(WslDistroGenerator{});
     generateProfiles(AzureCloudShellGenerator{});
     generateProfiles(VisualStudioGenerator{});
-    generateProfiles(AgentProfileGenerator{ userSettings.globals.get() });
     if constexpr (Feature_DynamicSSHProfiles::IsEnabled())
     {
         sshProfilesGenerated = generateProfiles(SshHostGenerator{});
@@ -275,7 +265,6 @@ void SettingsLoader::GenerateExtensionPackagesFromProfileGenerators()
     generateExtensionPackages(WslDistroGenerator{});
     generateExtensionPackages(AzureCloudShellGenerator{});
     generateExtensionPackages(VisualStudioGenerator{});
-    generateExtensionPackages(AgentProfileGenerator{ userSettings.globals.get() });
     if constexpr (Feature_DynamicSSHProfiles::IsEnabled())
     {
         generateExtensionPackages(SshHostGenerator{});
@@ -662,28 +651,6 @@ bool SettingsLoader::FixupUserSettings()
 
     auto fixedUp = userSettings.fixupsAppliedDuringLoad;
     fixedUp = userSettings.globals->FixupsAppliedDuringLoad() || fixedUp;
-
-    if (!userSettings.globals->AgentProfileStartingDirectoryMigrationCompleted())
-    {
-        auto hasAgentProfiles = false;
-        for (const auto& profile : userSettings.profiles)
-        {
-            if (!profile->AgentProfileId().empty() || profile->Source() == ::Microsoft::Terminal::AgentProfiles::Source)
-            {
-                hasAgentProfiles = true;
-                if (profile->StartingDirectory().empty())
-                {
-                    profile->StartingDirectory(L"%USERPROFILE%");
-                }
-            }
-        }
-        if (hasAgentProfiles)
-        {
-            // Persist completion with the directories, not in a separate state write.
-            userSettings.globals->AgentProfileStartingDirectoryMigrationCompleted(true);
-            fixedUp = true;
-        }
-    }
 
     fixedUp = RemapColorSchemeForProfile(userSettings.baseLayerProfile) || fixedUp;
     for (const auto& profile : userSettings.profiles)
@@ -2072,10 +2039,6 @@ void CascadiaSettings::LogSettingChanges(bool isJsonLoad) const
     // report changes
     for (const auto& change : changes)
     {
-        if (IsAISettingChange(change))
-        {
-            continue;
-        }
 
         // A `isJsonLoad ? "JsonSettingsChanged" : "UISettingsChanged"`
         //   would be nice, but that apparently isn't allowed in the macro below.

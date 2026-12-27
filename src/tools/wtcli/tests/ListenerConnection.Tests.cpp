@@ -11,7 +11,6 @@
 
 // Load SDK/WIL declarations before mocking the CLI's COM activation calls.
 #include "..\..\..\cascadia\TerminalProtocol\ProtocolMarshaling.h"
-#include "..\..\..\cascadia\inc\AgentPolicy.h"
 
 namespace NativeMock
 {
@@ -19,15 +18,8 @@ namespace NativeMock
     HRESULT WINAPI CoCreateInstance(REFCLSID, IUnknown*, DWORD, REFIID, void**);
     HRESULT LoadProxy(wil::unique_hmodule&);
     HRESULT RegisterProxy(const wil::unique_hmodule&);
-    void ReloadPolicy();
 }
 
-namespace Microsoft::Terminal::Settings::Model::AgentPolicy
-{
-    using NativeMock::ReloadPolicy;
-}
-
-#define Reload ReloadPolicy
 #define LoadAndVerifyLocalProxyDll LoadProxy
 #define RegisterProcessLocalProxyFactory RegisterProxy
 namespace Microsoft::Terminal::Protocol
@@ -44,7 +36,6 @@ namespace Microsoft::Terminal::Protocol
 #undef GetActiveObject
 #undef RegisterProcessLocalProxyFactory
 #undef LoadAndVerifyLocalProxyDll
-#undef Reload
 
 namespace NativeMock
 {
@@ -59,26 +50,12 @@ namespace NativeMock
     unsigned loadCalls = 0;
     unsigned registerCalls = 0;
     ITerminalProtocol* queryServer = nullptr;
-    bool customPolicyAllowed = true;
-    unsigned policyReloads = 0;
-    void ReloadPolicy()
-    {
-        ++policyReloads;
-        auto policy = std::make_shared<Microsoft::Terminal::Settings::Model::AgentPolicy::PolicySnapshot>();
-        policy->customAgents = customPolicyAllowed ?
-            Microsoft::Terminal::Settings::Model::AgentPolicy::PolicyState::Allowed :
-            Microsoft::Terminal::Settings::Model::AgentPolicy::PolicyState::Blocked;
-        Microsoft::Terminal::Settings::Model::AgentPolicy::SetSnapshotForTest(std::move(policy));
-    }
-
-    struct ProfileServer : ITerminalProtocol, ITerminalProtocolNativeAgent
+    struct ProfileServer : ITerminalProtocol
     {
         const char* capabilities = R"(["list_profiles"])";
         const char* profiles = R"([{"id":"{5784e726-2a17-4932-bd11-18a387ef9c02}","name":"Copilot","is_default":false,"agent_id":"copilot"}])";
         HRESULT queryResult = S_OK;
         unsigned queryCalls = 0;
-        unsigned nativeInterfaceQueries = 0;
-        unsigned nativeResumeCalls = 0;
         const char* settings = "{}";
         unsigned settingsCalls = 0;
 
@@ -88,13 +65,6 @@ namespace NativeMock
             if (iid == __uuidof(IUnknown) || iid == __uuidof(ITerminalProtocol))
             {
                 *object = static_cast<ITerminalProtocol*>(this);
-                AddRef();
-                return S_OK;
-            }
-            if (iid == __uuidof(ITerminalProtocolNativeAgent))
-            {
-                ++nativeInterfaceQueries;
-                *object = static_cast<ITerminalProtocolNativeAgent*>(this);
                 AddRef();
                 return S_OK;
             }
@@ -141,13 +111,6 @@ namespace NativeMock
         HRESULT STDMETHODCALLTYPE Unsubscribe() override { return E_NOTIMPL; }
         HRESULT STDMETHODCALLTYPE SendEvent(BSTR) override { return E_NOTIMPL; }
         HRESULT STDMETHODCALLTYPE GetPaneContext(GUID, boolean, long, long, BSTR*) override { return E_NOTIMPL; }
-        HRESULT STDMETHODCALLTYPE CreateAgentCliTab(unsigned __int64, BSTR, BSTR, BSTR, BSTR, boolean, boolean, BSTR, BSTR*) override { return E_NOTIMPL; }
-        HRESULT STDMETHODCALLTYPE SplitAgentCliPane(GUID, BSTR, float, BSTR, BSTR, boolean, BSTR, BSTR*) override { return E_NOTIMPL; }
-        HRESULT STDMETHODCALLTYPE CreateNativeProfileResumeTab(unsigned __int64, BSTR, BSTR*) override
-        {
-            ++nativeResumeCalls;
-            return E_NOTIMPL;
-        }
     };
 
     HRESULT LoadProxy(wil::unique_hmodule& module)
@@ -364,21 +327,6 @@ namespace NativeMock
         return result;
     }
 
-    int NativeProfileResume(bool wsl = false)
-    {
-        wchar_t executable[] = L"wtcli";
-        wchar_t json[] = L"--json";
-        wchar_t command[] = L"native-profile-resume";
-        wchar_t windowOption[] = L"--window-id";
-        wchar_t windowId[] = L"42";
-        wchar_t payload[] = L"{\"method\":\"resume_in_new_agent_tab\",\"params\":{\"request_id\":\"owned\",\"window_id\":\"42\",\"resume_target\":\"native\",\"agent_source\":\"host\",\"session_id\":\"external\",\"agent_id\":\"custom:hookless\"}}";
-        wchar_t wslPayload[] = L"{\"method\":\"resume_in_new_agent_tab\",\"params\":{\"request_id\":\"owned\",\"window_id\":\"42\",\"resume_target\":\"wsl_cli_v1\",\"agent_source\":\"wsl\",\"session_id\":\"external\",\"agent_id\":\"antigravity\",\"commandline\":\"wsl.exe\"}}";
-        wchar_t* argv[]{ executable, json, command, windowOption, windowId, wsl ? wslPayload : payload };
-        const auto result = WtcliMain(6, argv);
-        winrt::uninit_apartment();
-        return result;
-    }
-
     void CheckProfileQueries()
     {
         Reset();
@@ -410,57 +358,6 @@ namespace NativeMock
         puts("Profile query compatibility tests passed.");
     }
 
-    void CheckCustomAcpProjection()
-    {
-        Reset();
-        ProfileServer server;
-        queryServer = &server;
-        policyReloads = 0;
-        customPolicyAllowed = true;
-        const auto cleanup = wil::scope_exit([]() noexcept {
-            queryServer = nullptr;
-            Microsoft::Terminal::Settings::Model::AgentPolicy::ResetForTest();
-        });
-        const auto query = [](bool projection) {
-            wchar_t executable[] = L"wtcli";
-            wchar_t command[] = L"get-settings";
-            wchar_t option[] = L"--custom-acp-commands";
-            wchar_t* argv[]{ executable, command, option };
-            const auto result = WtcliMain(projection ? 3 : 2, argv);
-            winrt::uninit_apartment();
-            return result;
-        };
-        server.settings = R"({/* JSONC */"acpCustomCommands":["QWEN.cmd --acp",null,"qwen --duplicate"],"acpCustomCommand":"qwen --legacy","unrelatedInvalidSetting":42,})";
-        Require(query(true) == 0 && server.settingsCalls == 1 && policyReloads == 1, "catalog projection must use existing raw JSONC read and reload policy");
-        Json::Value settings;
-        settings["acpCustomCommands"].append("QWEN.cmd --acp");
-        settings["acpCustomCommands"].append(Json::Value{});
-        settings["acpCustomCommands"].append("qwen --duplicate");
-        settings["acpCustomCommand"] = "qwen --legacy";
-        const auto commands = Microsoft::Terminal::Settings::Model::ProjectCustomAcpAgentCommands(settings);
-        Require(commands.size() == 1 && commands["custom:qwen"] == "QWEN.cmd --acp", "plural-first canonical IDs must preserve the first command");
-        server.settings = R"({"acpCustomCommands":"kimi acp","acpCustomCommand":null})";
-        Require(query(true) == 0, "SettingsModel scalar-vector and null-string conversion must remain supported");
-        for (const auto invalid : { "[]", R"({"acpCustomCommands":[42]})", R"({"acpCustomCommand":{}})", "invalid JSON" })
-        {
-            server.settings = invalid;
-            Require(query(true) == 1, "invalid catalogs must fail explicitly");
-        }
-        server.settings = R"({"acpCustomCommands":42})";
-        const auto reloads = policyReloads;
-        Require(query(false) == 0 && policyReloads == reloads, "ordinary get-settings must not project, validate the catalog, or reload policy");
-        server.queryResult = E_FAIL;
-        Require(query(true) == 1, "raw settings read failure must not become an empty catalog");
-        customPolicyAllowed = false;
-        server.settings = "invalid JSON";
-        const auto calls = server.settingsCalls;
-        Require(query(true) == 0 && server.settingsCalls == calls, "confirmed policy block must return empty before reading even invalid settings");
-        customPolicyAllowed = true;
-        server.queryResult = S_OK;
-        server.settings = R"({"acpCustomCommands":["\"C:\\Agents\\QWEN.cmd\" --acp"],"acpCustomCommand":"qwen --legacy"})";
-        Require(query(true) == 0 && server.settingsCalls == calls + 1, "policy unblock must immediately resume the authoritative raw read");
-        puts("Custom ACP settings projection tests passed.");
-    }
 }
 
 int wmain()
@@ -472,7 +369,6 @@ int wmain()
         CheckListenEventFiltering();
         SetEnvironmentVariableW(L"WT_COM_CLSID", L"{11111111-1111-1111-1111-111111111111}");
         CheckProfileQueries();
-        CheckCustomAcpProjection();
         for (const auto failLoad : { false, true })
         {
             for (const auto existingOnly : { false, true })
@@ -543,40 +439,6 @@ int wmain()
             supportsFactory = false;
             Require(Publish(true, fromStdin) == 1);
             Require(activationCalls == 0 && activeCalls == 1 && factoryCalls == 0);
-        }
-
-        for (const auto factoryRegistered : { false, true })
-        {
-            Reset();
-            registered = factoryRegistered;
-            Require(NativeProfileResume() != 0, "native resume must fail when no existing protocol instance can be created");
-            Require(activationCalls == 0 && activeCalls == 1 && factoryCalls == (factoryRegistered ? 1u : 0u),
-                    "native-profile-resume must never activate a replacement Terminal");
-        }
-
-        for (const auto capabilities : { R"(["create_agent_cli_tab","split_agent_cli_pane"])", "{}" })
-        {
-            Reset();
-            ProfileServer server;
-            server.capabilities = capabilities;
-            queryServer = &server;
-            const auto resetServer = wil::scope_exit([]() noexcept { queryServer = nullptr; });
-            Require(NativeProfileResume() != 0, "native resume must reject unsupported or malformed capabilities");
-            Require(activationCalls == 0 && activeCalls == 1 && factoryCalls == 1,
-                    "native resume capability checks must use only the existing Terminal");
-            Require(server.nativeInterfaceQueries == 0 && server.nativeResumeCalls == 0,
-                    "native resume capability gate must run before native interface QI and the appended method");
-        }
-
-        {
-            Reset();
-            ProfileServer server;
-            server.capabilities = R"(["create_native_profile_resume_tab","create_agent_cli_tab"])";
-            queryServer = &server;
-            const auto resetServer = wil::scope_exit([]() noexcept { queryServer = nullptr; });
-            Require(NativeProfileResume(true) != 0, "WSL resume requires its own versioned server capability");
-            Require(activationCalls == 0 && server.nativeInterfaceQueries == 0 && server.nativeResumeCalls == 0,
-                    "WSL resume must reject an older server without activating Terminal or dispatching creation");
         }
 
         puts("Listener/publisher connection tests passed (no real COM server or agent).");

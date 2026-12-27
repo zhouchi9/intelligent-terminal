@@ -122,8 +122,6 @@ namespace Microsoft::Terminal::RichTab::Provider
                 return "osc-received";
             case CwdDiagnosticStage::ContextObserved:
                 return "context-observed";
-            case CwdDiagnosticStage::AgentSelected:
-                return "agent-selected";
             case CwdDiagnosticStage::ProviderResult:
                 return "provider-result";
             case CwdDiagnosticStage::UiResult:
@@ -139,8 +137,6 @@ namespace Microsoft::Terminal::RichTab::Provider
             {
             case CwdDiagnosticSource::Shell:
                 return "shell";
-            case CwdDiagnosticSource::Agent:
-                return "agent";
             case CwdDiagnosticSource::None:
             default:
                 return "none";
@@ -187,7 +183,6 @@ namespace Microsoft::Terminal::RichTab::Provider
                 result.append(name);
                 result.push_back('"');
             };
-            append(ProviderFieldAgentStatus, "agentStatus");
             append(ProviderFieldWorkingDirectory, "workingDirectory");
             append(ProviderFieldRepository, "repository");
             append(ProviderFieldBranch, "branch");
@@ -588,7 +583,7 @@ namespace Microsoft::Terminal::RichTab::Provider
                     line.data(),
                     line.size(),
                     _TRUNCATE,
-                    "{\"schema\":1,\"event\":\"cwd\",\"stage\":\"%s\",\"timestamp\":\"%s\",\"pid\":%lu,\"processEpoch\":%llu,\"session\":%llu,\"attachment\":%llu,\"cwd\":%llu,\"shellCwd\":%llu,\"agentCwd\":%llu,\"request\":%llu,\"contextRevision\":%llu,\"updateSequence\":%llu,\"source\":\"%s\",\"outcome\":\"%s\",\"authoritative\":%s,\"agentActive\":%s,\"cwdTokenLimitReached\":%s,\"recordSequence\":%llu,\"droppedRecords\":%llu}\n",
+                    "{\"schema\":1,\"event\":\"cwd\",\"stage\":\"%s\",\"timestamp\":\"%s\",\"pid\":%lu,\"processEpoch\":%llu,\"session\":%llu,\"attachment\":%llu,\"cwd\":%llu,\"shellCwd\":%llu,\"request\":%llu,\"contextRevision\":%llu,\"updateSequence\":%llu,\"source\":\"%s\",\"outcome\":\"%s\",\"authoritative\":%s,\"cwdTokenLimitReached\":%s,\"recordSequence\":%llu,\"droppedRecords\":%llu}\n",
                     _CwdStage(record.cwdStage),
                     timestamp.c_str(),
                     record.processId,
@@ -597,14 +592,12 @@ namespace Microsoft::Terminal::RichTab::Provider
                     record.attachmentId,
                     record.cwdToken,
                     record.shellCwdToken,
-                    record.agentCwdToken,
                     record.hostRequestId,
                     record.contextRevision,
                     record.updateSequence,
                     _CwdSource(record.cwdSource),
                     _CwdOutcome(record.cwdOutcome),
                     _Boolean(record.workingDirectoryAuthoritative),
-                    _Boolean(record.agentActive),
                     _Boolean(record.cwdTokenLimitReached),
                     record.recordSequence,
                     DroppedRecords());

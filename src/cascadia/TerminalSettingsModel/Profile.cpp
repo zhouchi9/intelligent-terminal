@@ -9,8 +9,6 @@
 #include "TerminalSettingsSerializationHelpers.h"
 #include "AppearanceConfig.h"
 #include "FontConfig.h"
-#include "../inc/AgentProfileUtils.h"
-#include "../inc/CustomAgentId.h"
 
 #include "Profile.g.cpp"
 
@@ -32,28 +30,7 @@ static constexpr std::string_view HiddenKey{ "hidden" };
 
 bool Profile::IsDeletable() const
 {
-    // Policy can orphan a generated custom original without removing its configuration.
-    if (Source() == ::Microsoft::Terminal::AgentProfiles::Source)
-    {
-        if (const auto settings = SettingsOwner.get())
-        {
-            const auto matches = [&](const winrt::hstring& command) {
-                if (command.empty())
-                {
-                    return false;
-                }
-                const auto id = L"custom:" + std::wstring{ ::Microsoft::Terminal::Settings::Model::DeriveCustomAgentId(command) };
-                return id != L"custom:" && Guid() == ::Microsoft::Terminal::AgentProfiles::GeneratedGuid(id);
-            };
-            if (matches(settings.AcpCustomCommand()) || matches(settings.DelegateCustomCommand()) ||
-                std::ranges::any_of(settings.AcpCustomCommands(), matches) ||
-                std::ranges::any_of(settings.DelegateCustomCommands(), matches))
-            {
-                return false;
-            }
-        }
-    }
-    return !::Microsoft::Terminal::AgentProfiles::IsProtected(*this);
+    return true;
 }
 
 static constexpr std::string_view FontInfoKey{ "font" };

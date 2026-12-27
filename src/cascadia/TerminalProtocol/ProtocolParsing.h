@@ -60,20 +60,7 @@ namespace Microsoft::Terminal::Protocol::Parsing
     // The dispatch routes for IProtocolServer::SendEvent.
     enum class SendEventRoute
     {
-        AutofixState,         // Direct to TerminalPage, no broadcast
-        AgentStatus,          // Direct to TerminalPage, no broadcast
-        AgentAvailability,    // Direct to TerminalPage, no broadcast — post-install hook reconciliation
-        AgentInstallation,    // Notify TerminalPage and COM subscribers after confirmed installation
-        AgentSwitch,          // Direct to TerminalPage, no broadcast — `/agent` per-tab switch
-        CloseAgentPane,       // Direct to TerminalPage, no broadcast
         DefaultPaste,         // Direct to TerminalPage, no broadcast — WTA-owned right-click copy-or-paste
-        AgentContextMenu,
-        AgentState,           // Direct to TerminalPage, no broadcast — unified per-tab agent-pane UI snapshot (view + pane_open + ...)
-        ResumeInNewAgentTab,  // Direct to TerminalPage, no broadcast
-        PaneAgentSession,     // Direct to TerminalPage, no broadcast — hookless delegate pane/session binding
-        AgentChipTarget,      // Direct to TerminalPage, no broadcast — "draw the Agent chip on this pane (or hide override)"
-        RestartAgentStack,    // Direct to TerminalPage, no broadcast — `/restart` from any agent pane TUI
-        AgentSessionsRetired, // Direct to TerminalPage, no broadcast — destructive retirement transaction completed
         SessionRegistryChanged, // Direct to TerminalPage, no broadcast — refresh open Sidebar History views
         Broadcast,            // Normalize envelope + broadcast to all subscribers
         Invalid               // Failed validation
@@ -104,64 +91,9 @@ namespace Microsoft::Terminal::Protocol::Parsing
         if (outEvt.isMember("method") && outEvt["method"].isString())
         {
             const auto method = outEvt["method"].asString();
-            if (method == "autofix_state")
-            {
-                return SendEventRoute::AutofixState;
-            }
-            if (method == "agent_status")
-            {
-                return SendEventRoute::AgentStatus;
-            }
-            if (method == "agent_availability_changed")
-            {
-                const auto& params = outEvt["params"];
-                if (params.isObject() &&
-                    params["installation_completed"].isBool() &&
-                    params["installation_completed"].asBool())
-                {
-                    return SendEventRoute::AgentInstallation;
-                }
-                return SendEventRoute::AgentAvailability;
-            }
-            if (method == "switch_agent")
-            {
-                return SendEventRoute::AgentSwitch;
-            }
-            if (method == "close_agent_pane")
-            {
-                return SendEventRoute::CloseAgentPane;
-            }
             if (method == "request_default_paste")
             {
                 return SendEventRoute::DefaultPaste;
-            }
-            if (method == "agent_context_menu")
-            {
-                return SendEventRoute::AgentContextMenu;
-            }
-            if (method == "agent_state_changed")
-            {
-                return SendEventRoute::AgentState;
-            }
-            if (method == "resume_in_new_agent_tab")
-            {
-                return SendEventRoute::ResumeInNewAgentTab;
-            }
-            if (method == "pane_agent_session_changed")
-            {
-                return SendEventRoute::PaneAgentSession;
-            }
-            if (method == "set_agent_chip_target")
-            {
-                return SendEventRoute::AgentChipTarget;
-            }
-            if (method == "restart_agent_stack")
-            {
-                return SendEventRoute::RestartAgentStack;
-            }
-            if (method == "agent_sessions_retired")
-            {
-                return SendEventRoute::AgentSessionsRetired;
             }
             if (method == "session_registry_changed")
             {

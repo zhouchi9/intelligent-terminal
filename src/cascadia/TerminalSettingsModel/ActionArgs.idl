@@ -116,8 +116,7 @@ namespace Microsoft.Terminal.Settings.Model
     enum CommandPaletteLaunchMode
     {
         Action = 0,
-        CommandLine,
-        AgentDelegation
+        CommandLine
     };
 
     enum TabSwitcherMode

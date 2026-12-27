@@ -49,7 +49,6 @@ namespace SettingsModelUnitTests
         TEST_METHOD(DeleteKeyBindingRefreshesCaches);
         TEST_METHOD(DeleteInheritedKeyBindingRefreshesCaches);
         TEST_METHOD(KeybindingsWithoutVkey);
-        TEST_METHOD(DefaultAgentKeybindings);
         TEST_METHOD(SidebarActionRoundTrip);
         TEST_METHOD(SidebarKeybindingsRespectOverrides);
         TEST_METHOD(SidebarNavigationKeybindingsRespectOverrides);
@@ -1086,36 +1085,6 @@ namespace SettingsModelUnitTests
         VERIFY_IS_TRUE(keys.Equals(parent->GetKeyBindingForAction(commandID)));
         VERIFY_ARE_EQUAL(1u, parent->AllKeyBindingsForAction(commandID).Size());
         VERIFY_ARE_EQUAL(commandID, parent->GetActionByID(commandID).ID());
-    }
-
-    void KeyBindingsTests::DefaultAgentKeybindings()
-    {
-        // Pin the default agent shortcut bindings shipped in defaults.json so a
-        // future edit that drops or remaps one of these surfaces here rather
-        // than as a silent regression. Chords are built with the same
-        // KeyChordSerialization parser defaults.json goes through, and we assert
-        // the resolved command's stable ID.
-        const auto settings{ CascadiaSettings::LoadDefaults() };
-        const auto actionMap{ settings.ActionMap() };
-
-        auto verifyBinding = [&](std::wstring_view keys, std::wstring_view expectedId) {
-            const auto chord{ KeyChordSerialization::FromString(winrt::hstring{ keys }) };
-            VERIFY_IS_NOT_NULL(chord, NoThrowString().Format(L"chord must parse: %.*s", static_cast<int>(keys.size()), keys.data()));
-            const auto& cmd{ actionMap.GetActionByKeyChord(chord) };
-            VERIFY_IS_NOT_NULL(cmd, NoThrowString().Format(L"a default command must be bound to %.*s", static_cast<int>(keys.size()), keys.data()));
-            VERIFY_ARE_EQUAL(winrt::hstring{ expectedId }, cmd.ID());
-        };
-
-        // AgentRail: ctrl+shift+period no longer binds OpenAgentPane
-        // (unbound in defaults.json — the chord must not summon the agent).
-        verifyBinding(L"alt+shift+/", L"Terminal.OpenAgentDelegation");
-        verifyBinding(L"ctrl+shift+s", L"Terminal.ToggleSidebar");
-        verifyBinding(L"ctrl+f", L"Terminal.TabSearch");
-        verifyBinding(L"ctrl+shift+f", L"Terminal.FindText");
-        verifyBinding(L"ctrl+alt+down", L"Terminal.NextSidebarTab");
-        verifyBinding(L"ctrl+alt+up", L"Terminal.PrevSidebarTab");
-        verifyBinding(L"ctrl+tab", L"Terminal.NextTab");
-        verifyBinding(L"ctrl+shift+tab", L"Terminal.PrevTab");
     }
 
     void KeyBindingsTests::SidebarActionRoundTrip()

@@ -9,11 +9,6 @@
 
 namespace TerminalApp::SidebarTelemetry
 {
-    constexpr const char* View(const bool agentsOnly, const bool recent) noexcept
-    {
-        return recent ? (agentsOnly ? "agentsAndRecent" : "recent") : (agentsOnly ? "agents" : "all");
-    }
-
     constexpr int64_t AgeDays(const std::optional<uint64_t> lastActivityMs, const uint64_t nowMs) noexcept
     {
         if (!lastActivityMs || *lastActivityMs > nowMs)

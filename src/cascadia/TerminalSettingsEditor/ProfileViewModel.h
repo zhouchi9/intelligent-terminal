@@ -86,9 +86,6 @@ namespace winrt::Microsoft::Terminal::Settings::Editor::implementation
         hstring CurrentStartingDirectoryPreview() const;
         bool UseParentProcessDirectory() const;
         void UseParentProcessDirectory(const bool useParent);
-        bool IsAgentProfile() const { return !_profile.AgentProfileId().empty(); }
-        bool IsManagedAgentProfile() const;
-        bool IsAgentProfilePolicyBlocked() const;
         hstring LaunchCommandline() const;
         void LaunchCommandline(const hstring& value);
 
@@ -132,9 +129,6 @@ namespace winrt::Microsoft::Terminal::Settings::Editor::implementation
         OBSERVABLE_PROJECTED_SETTING(_profile, Padding);
         OBSERVABLE_PROJECTED_SETTING(_profile, Commandline);
         OBSERVABLE_PROJECTED_SETTING(_profile, StartingDirectory);
-        OBSERVABLE_PROJECTED_SETTING(_profile, AgentProfileModel);
-        OBSERVABLE_PROJECTED_SETTING(_profile, AgentProfileArguments);
-        OBSERVABLE_PROJECTED_SETTING(_profile, AgentProfileResumeArguments);
         OBSERVABLE_PROJECTED_SETTING(_profile, AntialiasingMode);
         OBSERVABLE_PROJECTED_SETTING(_profile.DefaultAppearance(), Opacity);
         OBSERVABLE_PROJECTED_SETTING(_profile.DefaultAppearance(), UseAcrylic);

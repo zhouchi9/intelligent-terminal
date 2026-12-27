@@ -3,16 +3,13 @@
 
 #include "pch.h"
 #include "TabStrip.h"
-#include "../inc/AgentPaneRestore.h"
 #include "../inc/ProfileSplitPolicy.h"
 #include "App.h"
 
 #include "TerminalPage.h"
-#include "AgentPaneContent.h"
-#include "AgentPaneLog.h"
 #include "ScratchpadContent.h"
 #include "../inc/ShellIntegration.h"
-#include "ShellIntegrationSweep.h"
+#include "../../inc/IntelligentTerminalPaths.h"
 #include "../WinRTUtils/inc/WtExeUtils.h"
 #include "../../types/inc/utils.hpp"
 #include "../TerminalSettingsAppAdapterLib/TerminalSettings.h"
@@ -339,19 +336,6 @@ namespace winrt::TerminalApp::implementation
                 }
             }
 
-            // A persisted agent pane replays as an ordinary splitPane action,
-            // but it cannot be built by `_MakePane`: the helper needs this
-            // run's master pipe and owner ids, and its agent has to be
-            // re-checked against policy rather than taken from saved state.
-            // Hand it to the spawn path, which does its own split.
-            if (const auto& terminalArgs{ realArgs.ContentArgs().try_as<NewTerminalArgs>() };
-                terminalArgs && !terminalArgs.ContentId() && ::Microsoft::Terminal::AgentPaneRestore::IsPaneType(terminalArgs.Type()))
-            {
-                _RestoreAgentPaneFromLayout(activeTab, terminalArgs, realArgs.SplitDirection(), realArgs.SplitSize());
-                args.Handled(true);
-                return;
-            }
-
             contentArgs = _PrepareSplitDirectory(activeTab, contentArgs, duplicateFromTab != nullptr);
             const auto previousSource = std::exchange(_sidebarLaunchSource,
                                                       _isVerticalLayout && _isVerticalRailVisible && _startupActionReplayDepth == 0 ? "split" : "other");
@@ -565,15 +549,6 @@ namespace winrt::TerminalApp::implementation
             {
                 args.Handled(false);
                 return;
-            }
-
-            // Agent restore records are not executable command lines, including
-            // legacy layouts that place one in a newTab action.
-            if (const auto& terminalArgs{ realArgs.ContentArgs().try_as<NewTerminalArgs>() };
-                terminalArgs && !terminalArgs.ContentId() && ::Microsoft::Terminal::AgentPaneRestore::IsPaneType(terminalArgs.Type()))
-            {
-                terminalArgs.Commandline({});
-                terminalArgs.SetContentType({});
             }
 
             const auto result = _OpenNewTab(realArgs.ContentArgs());
@@ -1938,289 +1913,6 @@ namespace winrt::TerminalApp::implementation
             _windowIdToast->Open();
         }
         args.Handled(true);
-    }
-
-    safe_void_coroutine TerminalPage::_InitShellIntegration([[maybe_unused]] const ShellIntegrationTarget target)
-    {
-        // Publish "user clicked Install -> desired = true" SYNCHRONOUSLY,
-        // before the first suspension. If we deferred this until after the
-        // resume_background() below, a settings reload that publishes
-        // `false` between the click and our resumption could complete its
-        // uninstall first, and then this coroutine would stamp `true`
-        // back over it and reinstall — leaving $PROFILE installed while
-        // the toggle is off. Publishing pre-suspension makes the
-        // last-writer-wins semantics depend on UI-thread ordering (which
-        // matches user intent ordering), not on coroutine resume ordering.
-        _shellIntegrationDesiredEnabled.store(true, std::memory_order_release);
-
-        const auto weak = get_weak();
-        const auto dispatcher = Dispatcher();
-
-        const auto installShellIntegration = ShellIntegrationSweep::PrepareInstall(
-            _settings,
-            ShellIntegrationSweep::InstallTargets::All);
-
-        co_await winrt::resume_background();
-
-        // Acquire a strong reference *before* touching any more member
-        // state so a page destroyed while this coroutine was queued
-        // doesn't leave us chasing freed members. Mirrors the pattern in
-        // _ReconcileShellIntegration.
-        auto self = weak.get();
-        if (!self)
-        {
-            co_return;
-        }
-
-        bool desiredAtRun = true;
-        bool allAlreadyInstalled = false;
-        bool anyFailure = false;
-        bool epBlocked = false;
-        // Collected failure details from EVERY failing flavor (pwsh, WinPS,
-        // bash, each WSL distro). Surfaced verbatim in the error dialog so
-        // the user sees the real reason ("Profile directory not writable",
-        // "Failed to write backup", etc.) instead of a guess. Empty when
-        // every flavor succeeded.
-        std::wstring failureDetails;
-        {
-            std::lock_guard<std::mutex> guard{ _shellIntegrationReconcileMutex };
-            // Re-check after acquiring the lock. If a settings reload (toggle
-            // off) raced ahead and published `false`, that is a newer
-            // expression of intent than the Install button click; skip the
-            // install so we don't reinstall on top of the just-completed
-            // uninstall and leave the profile out of sync with the toggle.
-            desiredAtRun = _shellIntegrationDesiredEnabled.load(std::memory_order_acquire);
-            if (desiredAtRun)
-            {
-                // Profile-gated install: RunInstall only touches shells
-                // the user actually has a profile for. A user with only
-                // "Developer PowerShell for VS" (Windows PowerShell) and
-                // no pwsh profile should not get a pwsh block written.
-                // Skipped shells are reported as success-already-installed
-                // so the all-installed / any-failure UI verdict below
-                // doesn't flag a missing shell as a failure.
-                const auto results = installShellIntegration(ShellIntegrationSweep::PowerShellPolicyCheck::Probe);
-
-                // Aggregate verdict across ALL four flavors (pwsh, WinPS,
-                // bash, every WSL distro). The earlier two-flavor version
-                // silently dropped bash/WSL failures on the floor.
-                auto fold = [&](const auto& r, std::wstring_view label) {
-                    if (r.executionPolicyBlocked)
-                    {
-                        epBlocked = true;
-                    }
-                    if (!r.success)
-                    {
-                        anyFailure = true;
-                        if (!r.errorMessage.empty())
-                        {
-                            if (!failureDetails.empty())
-                            {
-                                failureDetails += L"\n";
-                            }
-                            failureDetails += L"• ";
-                            failureDetails += label;
-                            failureDetails += L": ";
-                            failureDetails += r.errorMessage;
-                        }
-                    }
-                };
-
-                bool sawAny = false;
-                auto consider = [&](const auto& r, std::wstring_view label) {
-                    sawAny = true;
-                    fold(r, label);
-                    if (!r.alreadyInstalled)
-                    {
-                        allAlreadyInstalled = false;
-                    }
-                };
-
-                allAlreadyInstalled = true; // becomes false on first non-alreadyInstalled below
-
-                if (results.shellPresence.pwsh)
-                {
-                    consider(results.pwsh, L"PowerShell");
-                }
-                if (results.shellPresence.windowsPowerShell)
-                {
-                    consider(results.windowsPowerShell, L"Windows PowerShell");
-                }
-                if (results.shellPresence.bash)
-                {
-                    consider(results.bash, L"bash");
-                }
-                for (const auto& [distName, wslRes] : results.wsl)
-                {
-                    consider(wslRes, L"WSL bash (" + distName + L")");
-                }
-
-                if (!sawAny)
-                {
-                    // No profiles matched any supported shell. Treat as
-                    // "already installed" (nothing to do) so no dialog
-                    // fires — matches the prior single-flavor behavior
-                    // when both pwsh AND WinPS were absent.
-                    allAlreadyInstalled = true;
-                }
-            }
-        }
-
-        co_await wil::resume_foreground(dispatcher);
-        if (auto strong = weak.get())
-        {
-            if (!desiredAtRun)
-            {
-                // Auto-detection was disabled between the click and the lock.
-                // No dialog: a reconcile has already brought $PROFILE in line.
-            }
-            else if (allAlreadyInstalled)
-            {
-                // Already configured — no dialog needed
-            }
-            else if (epBlocked)
-            {
-                // Specific message: execution policy is refusing scripts.
-                // Different remediation than a generic write failure (the user
-                // needs to change execution policy, not retry). Build the body
-                // as a TextBlock with the sentence on one line and a clickable
-                // "Learn how to fix this manually" Hyperlink on a separate
-                // line below — matches the FreOverlay error-banner pattern
-                // and avoids any concat/RTL issues with inline links.
-                if (auto presenter{ strong->_dialogPresenter.get() })
-                {
-                    Controls::ContentDialog dialog;
-                    dialog.Title(winrt::box_value(RS_(L"InitShellIntegrationErrorTitle")));
-
-                    Controls::TextBlock body;
-                    body.TextWrapping(TextWrapping::Wrap);
-
-                    Documents::Run sentence;
-                    sentence.Text(RS_(L"InitShellIntegrationExecutionPolicyErrorMessage"));
-                    body.Inlines().Append(sentence);
-
-                    body.Inlines().Append(Documents::LineBreak{});
-
-                    Documents::Hyperlink link;
-                    link.NavigateUri(winrt::Windows::Foundation::Uri{ L"https://aka.ms/intelligent-terminal-dependency#41-powershell" });
-                    Documents::Run linkRun;
-                    linkRun.Text(RS_(L"FreOverlay_ErrorHelpLink"));
-                    link.Inlines().Append(linkRun);
-                    body.Inlines().Append(link);
-
-                    dialog.Content(body);
-                    dialog.CloseButtonText(RS_(L"Ok"));
-                    dialog.DefaultButton(Controls::ContentDialogButton::Close);
-                    presenter.ShowDialog(dialog);
-                }
-            }
-            else if (anyFailure)
-            {
-                // Append per-flavor failure details (collected above) so the
-                // user sees the actual reason — "Profile directory not
-                // writable", a WSL distro that isn't running, etc. — instead
-                // of a guess. Body intentionally not localized: orchestrator
-                // error strings are English-only diagnostics.
-                std::wstring body{ RS_(L"InitShellIntegrationErrorMessage") };
-                if (!failureDetails.empty())
-                {
-                    body += L"\n\n";
-                    body += failureDetails;
-                }
-                strong->_ShowShellIntegrationDialog(
-                    RS_(L"InitShellIntegrationErrorTitle"),
-                    winrt::hstring{ body });
-            }
-            else
-            {
-                strong->_ShowShellIntegrationDialog(
-                    RS_(L"InitShellIntegrationSuccessTitle"),
-                    RS_(L"InitShellIntegrationSuccessMessage"));
-            }
-        }
-    }
-
-    void TerminalPage::_OnSettingsInitShellIntegration(const IInspectable& /*sender*/, const ShellIntegrationTarget target)
-    {
-        _InitShellIntegration(target);
-    }
-
-    // Silent install/uninstall driven by EffectiveAutoErrorDetectionEnabled.
-    // Called from SetSettings on first-load and on every change of the
-    // effective detection setting. No dialog — this is the background
-    // reconcile that keeps $PROFILE in sync with the user's stored
-    // preference (including roaming/sync arrivals on fresh machines and
-    // toggle-OFF cleanup that the FRE/Settings-Save dialog path doesn't
-    // perform). Install/Uninstall are both idempotent.
-    safe_void_coroutine TerminalPage::_ReconcileShellIntegration()
-    {
-        auto weak = get_weak();
-
-        // Snapshot WSL profile commandlines AND non-WSL shell presence on the UI
-        // thread BEFORE going background. _settings.AllProfiles() is
-        // an observable vector and must not be iterated concurrently
-        // with a settings reload.
-        const auto wslCommandlines = ShellIntegrationSweep::SnapshotWslCommandlines(_settings);
-        const auto shellPresence = ShellIntegrationSweep::SnapshotShellPresence(_settings);
-
-        co_await winrt::resume_background();
-        auto self = weak.get();
-        if (!self)
-        {
-            co_return;
-        }
-
-        // Serialize against any other in-flight reconcile so back-to-back
-        // toggle changes (or file-watcher reload storms) can't interleave
-        // an earlier Install's write after a later Uninstall and leave
-        // the $PROFILE block stuck in the wrong state. Reading the
-        // desired flag inside the lock means the last acquirer always
-        // observes the latest UI-thread-published value, so the final
-        // on-disk state matches the latest setting.
-        std::lock_guard<std::mutex> guard{ _shellIntegrationReconcileMutex };
-        const bool enabled = _shellIntegrationDesiredEnabled.load(std::memory_order_acquire);
-
-        if (enabled)
-        {
-            // Profile-gated install: only touch shells the user has a
-            // profile for. A user keeping only "Developer PowerShell
-            // for VS" (which uses Windows PowerShell) and no pwsh
-            // profile must not get pwsh integration written.
-            // GH#613: startup/settings reloads leave WSL to the lazy new-tab path.
-            (void)ShellIntegrationSweep::RunInstall(shellPresence, {}, ShellIntegrationSweep::InstallTargets::WindowsShells);
-        }
-        else
-        {
-            // Profile-gated uninstall: symmetric with install — we
-            // only clean up shells the user currently has a profile
-            // for. Trade-off: if the user installed for shell X,
-            // deleted the X profile, then toggled off, the X block
-            // in their HOME survives. This matches install-time
-            // policy and avoids touching shells the user does not
-            // use (which would write `.bak.*` for nothing). The
-            // next reconcile after re-adding the X profile sweeps
-            // it.
-            //
-            // WSL is similarly bounded by `wslCommandlines`: WT profile
-            // deletion != WSL distro removal (the user may still
-            // use the distro via `wsl.exe` directly), and tracking
-            // previously-installed distros across settings reloads
-            // would add complexity for a rare edge case.
-            ShellIntegrationSweep::RunUninstall(shellPresence, wslCommandlines);
-        }
-    }
-
-    void TerminalPage::_ShowShellIntegrationDialog(const winrt::hstring& title, const winrt::hstring& message)
-    {
-        if (auto presenter{ _dialogPresenter.get() })
-        {
-            Controls::ContentDialog dialog;
-            dialog.Title(winrt::box_value(title));
-            dialog.Content(winrt::box_value(message));
-            dialog.CloseButtonText(RS_(L"Ok"));
-            dialog.DefaultButton(Controls::ContentDialogButton::Close);
-            presenter.ShowDialog(dialog);
-        }
     }
 
     void TerminalPage::_HandleOpenWorkspace(const IInspectable& /*sender*/,

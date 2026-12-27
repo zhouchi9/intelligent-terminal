@@ -3,60 +3,76 @@
 
 #pragma once
 
-#include "../inc/AgentRegistry.h"
-
-namespace Microsoft::Terminal::UI::AgentIcons
+namespace Microsoft::Terminal::UI::TabIconHelpers
 {
-    inline winrt::hstring IconPathForProvider(const std::wstring_view providerId)
-    {
-        for (const auto& agent : ::Microsoft::Terminal::Settings::Model::AgentRegistry::BuiltinAcpAgents)
-        {
-            if (::Microsoft::Terminal::Settings::Model::AgentRegistry::AgentIdEquals(agent.id, providerId))
-            {
-                return winrt::hstring{ L"ms-appx:///AgentIcons/" } + winrt::hstring{ agent.id } + L".svg";
-            }
-        }
-        return L"ms-appx:///AgentIcons/generic.svg";
-    }
-
-    inline winrt::hstring MaskPathForIconPath(const winrt::hstring& iconPath)
-    {
-        constexpr std::wstring_view prefix{ L"ms-appx:///AgentIcons/" };
-        constexpr std::wstring_view suffix{ L".svg" };
-        const std::wstring_view path{ iconPath };
-        if (!path.starts_with(prefix) || !path.ends_with(suffix))
-        {
-            return {};
-        }
-        const auto id = path.substr(prefix.size(), path.size() - prefix.size() - suffix.size());
-        if (id != L"generic" && std::ranges::none_of(::Microsoft::Terminal::Settings::Model::AgentRegistry::BuiltinAcpAgents,
-                                                    [&](const auto& agent) { return agent.id == id; }))
-        {
-            return {};
-        }
-        return winrt::hstring{ L"ms-appx:///AgentIcons/Masks/" } + winrt::hstring{ id } + L".png";
-    }
-
+    inline winrt::Windows::UI::Xaml::Media::Geometry SnapshotGeometry(const winrt::Windows::UI::Xaml::Media::Geometry& geometry);
     inline winrt::Microsoft::UI::Xaml::Controls::IconSource SourceForIconPath(const winrt::hstring& iconPath, const bool monochrome)
     {
-        if (const auto mask = MaskPathForIconPath(iconPath); !mask.empty())
-        {
-            return winrt::Microsoft::Terminal::UI::IconPathConverter::IconSourceMUX(mask, true);
-        }
         return winrt::Microsoft::Terminal::UI::IconPathConverter::IconSourceMUX(iconPath, monochrome);
+    }
+
+    inline winrt::Windows::UI::Xaml::Controls::IconElement ElementForIconSource(const winrt::Microsoft::UI::Xaml::Controls::IconSource& source,
+                                                                            const winrt::hstring& iconPath = {})
+    {
+        (void)iconPath;
+        namespace MUX = winrt::Microsoft::UI::Xaml::Controls;
+        namespace WUX = winrt::Windows::UI::Xaml::Controls;
+        WUX::IconElement element{ nullptr };
+        if (const auto font = source.try_as<MUX::FontIconSource>())
+        {
+            WUX::FontIcon icon;
+            icon.Glyph(font.Glyph());
+            icon.FontFamily(font.FontFamily());
+            icon.FontSize(font.FontSize());
+            icon.FontStyle(font.FontStyle());
+            icon.FontWeight(font.FontWeight());
+            icon.MirroredWhenRightToLeft(font.MirroredWhenRightToLeft());
+            icon.IsTextScaleFactorEnabled(font.IsTextScaleFactorEnabled());
+            element = icon;
+        }
+        else if (const auto bitmap = source.try_as<MUX::BitmapIconSource>())
+        {
+            WUX::BitmapIcon icon;
+            icon.UriSource(bitmap.UriSource());
+            icon.ShowAsMonochrome(bitmap.ShowAsMonochrome());
+            element = icon;
+        }
+        else if (const auto path = source.try_as<MUX::PathIconSource>())
+        {
+            WUX::PathIcon icon;
+            // Each realized PathIcon needs its own Geometry; retain caller data.
+            icon.Data(SnapshotGeometry(path.Data()));
+            icon.Width(16);
+            icon.Height(16);
+            element = icon;
+        }
+        else if (const auto symbol = source.try_as<MUX::SymbolIconSource>())
+        {
+            WUX::SymbolIcon icon;
+            icon.Symbol(symbol.Symbol());
+            element = icon;
+        }
+        else if (const auto image = source.try_as<MUX::ImageIconSource>())
+        {
+            MUX::ImageIcon icon;
+            icon.Source(image.ImageSource());
+            icon.Width(32);
+            icon.Height(32);
+            element = icon;
+        }
+        else
+        {
+            THROW_HR(E_INVALIDARG);
+        }
+        if (source.Foreground())
+        {
+            element.Foreground(source.Foreground());
+        }
+        return element;
     }
 
     inline winrt::Windows::UI::Xaml::Controls::IconElement ElementForIconPath(const winrt::hstring& iconPath)
     {
-        if (const auto mask = MaskPathForIconPath(iconPath); !mask.empty())
-        {
-            winrt::Windows::UI::Xaml::Controls::BitmapIcon icon;
-            icon.UriSource(winrt::Windows::Foundation::Uri{ mask });
-            icon.ShowAsMonochrome(true);
-            icon.Width(16);
-            icon.Height(16);
-            return icon;
-        }
         return winrt::Microsoft::Terminal::UI::IconPathConverter::IconWUX(iconPath);
     }
 
@@ -230,12 +246,6 @@ namespace Microsoft::Terminal::UI::AgentIcons
                         value.Point3(bezier.Point3());
                         copiedSegment = value;
                     }
-                    else if (const auto lineSegment = segment.try_as<Media::LineSegment>())
-                    {
-                        Media::LineSegment value;
-                        value.Point(lineSegment.Point());
-                        copiedSegment = value;
-                    }
                     else if (const auto polyBezier = segment.try_as<Media::PolyBezierSegment>())
                     {
                         Media::PolyBezierSegment value;
@@ -249,15 +259,6 @@ namespace Microsoft::Terminal::UI::AgentIcons
                     {
                         Media::PolyLineSegment value;
                         for (const auto& point : polyLine.Points())
-                        {
-                            value.Points().Append(point);
-                        }
-                        copiedSegment = value;
-                    }
-                    else if (const auto polyQuadraticBezier = segment.try_as<Media::PolyQuadraticBezierSegment>())
-                    {
-                        Media::PolyQuadraticBezierSegment value;
-                        for (const auto& point : polyQuadraticBezier.Points())
                         {
                             value.Points().Append(point);
                         }
@@ -297,71 +298,5 @@ namespace Microsoft::Terminal::UI::AgentIcons
             snapshot.Transform(copy);
         }
         return snapshot;
-    }
-
-    inline winrt::Windows::UI::Xaml::Controls::IconElement ElementForIconSource(const winrt::Microsoft::UI::Xaml::Controls::IconSource& source,
-                                                                            const winrt::hstring& iconPath = {})
-    {
-        namespace MUX = winrt::Microsoft::UI::Xaml::Controls;
-        namespace WUX = winrt::Windows::UI::Xaml::Controls;
-        WUX::IconElement element{ nullptr };
-        if (const auto font = source.try_as<MUX::FontIconSource>())
-        {
-            WUX::FontIcon icon;
-            icon.Glyph(font.Glyph());
-            icon.FontFamily(font.FontFamily());
-            icon.FontSize(font.FontSize());
-            icon.FontStyle(font.FontStyle());
-            icon.FontWeight(font.FontWeight());
-            icon.MirroredWhenRightToLeft(font.MirroredWhenRightToLeft());
-            icon.IsTextScaleFactorEnabled(font.IsTextScaleFactorEnabled());
-            element = icon;
-        }
-        else if (const auto bitmap = source.try_as<MUX::BitmapIconSource>())
-        {
-            WUX::BitmapIcon icon;
-            icon.UriSource(bitmap.UriSource());
-            icon.ShowAsMonochrome(bitmap.ShowAsMonochrome());
-            element = icon;
-        }
-        else if (const auto path = source.try_as<MUX::PathIconSource>())
-        {
-            if (!MaskPathForIconPath(iconPath).empty())
-            {
-                element = ElementForIconPath(iconPath);
-            }
-            else
-            {
-                WUX::PathIcon icon;
-                // Each realized PathIcon needs its own Geometry; retain caller data.
-                icon.Data(SnapshotGeometry(path.Data()));
-                icon.Width(16);
-                icon.Height(16);
-                element = icon;
-            }
-        }
-        else if (const auto symbol = source.try_as<MUX::SymbolIconSource>())
-        {
-            WUX::SymbolIcon icon;
-            icon.Symbol(symbol.Symbol());
-            element = icon;
-        }
-        else if (const auto image = source.try_as<MUX::ImageIconSource>())
-        {
-            MUX::ImageIcon icon;
-            icon.Source(image.ImageSource());
-            icon.Width(32);
-            icon.Height(32);
-            element = icon;
-        }
-        else
-        {
-            THROW_HR(E_INVALIDARG);
-        }
-        if (source.Foreground())
-        {
-            element.Foreground(source.Foreground());
-        }
-        return element;
     }
 }

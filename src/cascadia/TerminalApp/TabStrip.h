@@ -89,7 +89,6 @@ namespace winrt::TerminalApp::implementation
         WINRT_PROPERTY(winrt::hstring, Cwd);
         WINRT_PROPERTY(winrt::hstring, PaneSessionId);
         WINRT_PROPERTY(winrt::hstring, AgentId);
-        WINRT_PROPERTY(winrt::hstring, ProviderDisplayName);
         WINRT_PROPERTY(winrt::hstring, AgentSource);
         WINRT_PROPERTY(winrt::hstring, WslDistro);
         WINRT_PROPERTY(winrt::hstring, SessionUniverse);
@@ -98,7 +97,6 @@ namespace winrt::TerminalApp::implementation
         WINRT_PROPERTY(winrt::hstring, DisplayStatus);
         WINRT_PROPERTY(winrt::hstring, SearchQuery);
         WINRT_PROPERTY(bool, IsLive, false);
-        WINRT_PROPERTY(bool, IsAgentPane, false);
         WINRT_OBSERVABLE_PROPERTY(bool, IsHistorical, PropertyChanged.raise, false);
         WINRT_PROPERTY(bool, BackgroundTab, false);
         WINRT_PROPERTY(bool, OtherWindow, false);
@@ -389,7 +387,7 @@ namespace winrt::TerminalApp::implementation
         void IsRailCollapsed(bool value);
         void PrepareTabItem(winrt::Microsoft::UI::Xaml::Controls::TabViewItem const& item);
         void RefreshTabColor(winrt::Microsoft::UI::Xaml::Controls::TabViewItem const& item);
-        TerminalApp::TabStripFilterMode FilterMode() const noexcept { return _sidebarFilters.ShowAgentsOnly() ? TerminalApp::TabStripFilterMode::AgentsOnly : TerminalApp::TabStripFilterMode::AllTabs; }
+        TerminalApp::TabStripFilterMode FilterMode() const noexcept { return TerminalApp::TabStripFilterMode::AllTabs; }
         void FilterMode(TerminalApp::TabStripFilterMode value);
         bool SearchActive() const noexcept { return _searchActive; }
         void SearchActive(bool value);
@@ -404,10 +402,7 @@ namespace winrt::TerminalApp::implementation
         void SetHistoryExpanded(bool expanded);
         void CommitHistorySnapshot(std::vector<TerminalApp::TabStripHistoryItem> items, bool ready = false);
         void RefreshHistoryIcons(const std::function<winrt::hstring(const TerminalApp::TabStripHistoryItem&)>& resolveIconPath);
-        void SetAgentCompletionResolver(std::function<bool(const TerminalApp::TabStripHistoryItem&)> resolver);
-        void RefreshHistoryAgentCompletions();
         void InvalidateHistorySnapshotReadiness() noexcept { _historySnapshotReady = false; }
-        void TryCompleteAgentFilterTelemetry();
         struct RepresentedHistorySession
         {
             winrt::hstring sessionId;
@@ -460,8 +455,6 @@ namespace winrt::TerminalApp::implementation
         void RichTabRepositoryVisible(bool value);
         bool RichTabBranchVisible() const noexcept { return _richTabBranchVisible; }
         void RichTabBranchVisible(bool value);
-        bool RichTabAgentStatusVisible() const noexcept { return _richTabAgentStatusVisible; }
-        void RichTabAgentStatusVisible(bool value);
         bool RichTabWorkingDirectoryVisible() const noexcept { return _richTabWorkingDirectoryVisible; }
         void RichTabWorkingDirectoryVisible(bool value);
         bool RichTabChangesVisible() const noexcept { return _richTabChangesVisible; }
@@ -502,14 +495,10 @@ namespace winrt::TerminalApp::implementation
                                              winrt::Windows::UI::Xaml::RoutedEventArgs const& e);
         void OnRichTabBranchVisibleClick(winrt::Windows::Foundation::IInspectable const& sender,
                                          winrt::Windows::UI::Xaml::RoutedEventArgs const& e);
-        void OnRichTabAgentStatusVisibleClick(winrt::Windows::Foundation::IInspectable const& sender,
-                                              winrt::Windows::UI::Xaml::RoutedEventArgs const& e);
         void OnRichTabWorkingDirectoryVisibleClick(winrt::Windows::Foundation::IInspectable const& sender,
                                                    winrt::Windows::UI::Xaml::RoutedEventArgs const& e);
         void OnRichTabChangesVisibleClick(winrt::Windows::Foundation::IInspectable const& sender,
                                           winrt::Windows::UI::Xaml::RoutedEventArgs const& e);
-        void OnAgentsOnlyFilterMenuItemClick(winrt::Windows::Foundation::IInspectable const& sender,
-                                             winrt::Windows::UI::Xaml::RoutedEventArgs const& e);
         void OnRichTabMetadataFlyoutClosing(
             winrt::Windows::Foundation::IInspectable const& sender,
             winrt::Windows::UI::Xaml::Controls::Primitives::FlyoutBaseClosingEventArgs const& e);
@@ -652,7 +641,6 @@ namespace winrt::TerminalApp::implementation
         void _updateHistoryAgeTimer();
         void _refreshHistoryAges(uint64_t nowMs);
         std::vector<RepresentedHistorySession> _representedHistorySessions;
-        bool _agentFilterTelemetryPending{ false };
         bool _historySnapshotReady{ false };
         friend class ::TerminalAppLocalTests::TabTests;
         bool _historyLoadPending{ false };
@@ -664,7 +652,6 @@ namespace winrt::TerminalApp::implementation
         winrt::hstring _historyRefreshError;
         bool _richTabRepositoryVisible{ false };
         bool _richTabBranchVisible{ false };
-        bool _richTabAgentStatusVisible{ true };
         bool _richTabWorkingDirectoryVisible{ true };
         bool _richTabChangesVisible{ false };
         bool _richTabGitAvailable{ true };
@@ -695,7 +682,6 @@ namespace winrt::TerminalApp::implementation
         }
         winrt::Windows::Foundation::Collections::IObservableVector<TerminalApp::TabStripHistoryItem> _historyItems{ nullptr };
         std::vector<TerminalApp::TabStripHistoryItem> _historySnapshot;
-        std::function<bool(const TerminalApp::TabStripHistoryItem&)> _agentCompletionResolver;
         std::vector<std::vector<winrt::hstring>> _historySearchTerms;
         winrt::Windows::Foundation::Collections::IObservableVector<winrt::Windows::Foundation::IInspectable>::VectorChanged_revoker _vectorChangedRevoker;
         winrt::Windows::UI::ViewManagement::AccessibilitySettings _accessibilitySettings;

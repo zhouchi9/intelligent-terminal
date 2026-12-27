@@ -8,7 +8,6 @@
 
 #include "DefaultTerminal.h"
 #include "FileUtils.h"
-#include "../inc/AgentProfileUtils.h"
 #include "DynamicProfileUtils.h"
 
 #include <VersionHelpers.h>
@@ -373,25 +372,6 @@ Model::Profile CascadiaSettings::DuplicateProfile(const Model::Profile& source)
 
     MTSM_PROFILE_SETTINGS(DUPLICATE_PROFILE_SETTINGS)
 #undef DUPLICATE_PROFILE_SETTINGS
-
-    if (!source.AgentProfileId().empty())
-    {
-        duplicated->AgentProfileId(source.AgentProfileId());
-        duplicated->AgentProfileModel(source.AgentProfileModel());
-        duplicated->AgentProfileArguments(source.AgentProfileArguments());
-        duplicated->AgentProfileResumeArguments(source.AgentProfileResumeArguments());
-        duplicated->DefaultSplitProfile(source.DefaultSplitProfile());
-        if (!::Microsoft::Terminal::AgentProfiles::IsManaged(source) ||
-            std::wstring_view{ source.AgentProfileId() }.starts_with(L"custom:"))
-        {
-            duplicated->Commandline(source.Commandline());
-        }
-    }
-    if (::Microsoft::Terminal::AgentProfiles::IsManaged(source) &&
-        !std::wstring_view{ source.AgentProfileId() }.starts_with(L"custom:"))
-    {
-        duplicated->ClearCommandline();
-    }
 
     // These aren't in MTSM_PROFILE_SETTINGS because they're special
     DUPLICATE_SETTING_MACRO(TabColor);

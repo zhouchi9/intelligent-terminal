@@ -5,8 +5,8 @@
 
 #include "pch.h"
 #include "TabStrip.h"
-#include "TerminalPage.h"
 #include "AgentIconUtils.h"
+#include "TerminalPage.h"
 #include "TabStripAutomationPeer.h"
 #include "..\RichTabProvider\ProviderBroker.h"
 #include "TabHeaderControl.h"
@@ -57,7 +57,7 @@ namespace winrt::TerminalApp::implementation
             return;
         }
         _iconPath = iconPath;
-        IconSource(::Microsoft::Terminal::UI::AgentIcons::SourceForIconPath(iconPath, false));
+        IconSource(::Microsoft::Terminal::UI::TabIconHelpers::SourceForIconPath(iconPath, false));
     }
 
     void TabStripHistoryItem::IconSource(const IInspectable& value)
@@ -74,7 +74,7 @@ namespace winrt::TerminalApp::implementation
     WUX::Controls::IconElement TabStripHistoryItem::CreateIcon(const IInspectable& source) const
     {
         // Snapshot projection initializes every source before the view can realize it.
-        auto element = ::Microsoft::Terminal::UI::AgentIcons::ElementForIconSource(
+        auto element = ::Microsoft::Terminal::UI::TabIconHelpers::ElementForIconSource(
             source.as<MUX::Controls::IconSource>(), _iconPath.value_or(hstring{}));
         element.ClearValue(IconElement::ForegroundProperty());
         element.Width(16);
@@ -370,7 +370,7 @@ namespace winrt::TerminalApp::implementation
         }
         else
         {
-            IconSource(::Microsoft::Terminal::UI::AgentIcons::SourceForIconPath(iconPath, false));
+            IconSource(::Microsoft::Terminal::UI::TabIconHelpers::SourceForIconPath(iconPath, false));
         }
     }
 
@@ -381,7 +381,7 @@ namespace winrt::TerminalApp::implementation
 
     WUX::Controls::IconElement TabStripPaneItem::CreateIcon(IInspectable const& source) const
     {
-        auto element = ::Microsoft::Terminal::UI::AgentIcons::ElementForIconSource(source.as<MUX::Controls::IconSource>(), _iconPath);
+        auto element = ::Microsoft::Terminal::UI::TabIconHelpers::ElementForIconSource(source.as<MUX::Controls::IconSource>(), _iconPath);
         element.Width(16);
         element.Height(16);
         return element;
@@ -401,7 +401,7 @@ namespace winrt::TerminalApp::implementation
 
     void TabStripPaneItem::Icon(WUX::Controls::IconElement const& value)
     {
-        IconSource(::Microsoft::Terminal::UI::AgentIcons::SourceForIconElement(value));
+        IconSource(::Microsoft::Terminal::UI::TabIconHelpers::SourceForIconElement(value));
     }
 
     void TabStripPaneItem::UpdateCloseVisibility(bool railCollapsed)
@@ -469,7 +469,7 @@ namespace winrt::TerminalApp::implementation
 
     WUX::Controls::IconElement TabStripDisplayItem::CreateIcon(IInspectable const& source) const
     {
-        auto element = ::Microsoft::Terminal::UI::AgentIcons::ElementForIconSource(source.as<MUX::Controls::IconSource>(), _iconPath.value_or(winrt::hstring{}));
+        auto element = ::Microsoft::Terminal::UI::TabIconHelpers::ElementForIconSource(source.as<MUX::Controls::IconSource>(), _iconPath.value_or(winrt::hstring{}));
         element.Width(16);
         element.Height(16);
         return element;
@@ -500,7 +500,7 @@ namespace winrt::TerminalApp::implementation
 
     void TabStripDisplayItem::Icon(WUX::Controls::IconElement const& value)
     {
-        IconSource(::Microsoft::Terminal::UI::AgentIcons::SourceForIconElement(value));
+        IconSource(::Microsoft::Terminal::UI::TabIconHelpers::SourceForIconElement(value));
     }
 
     void TabStripDisplayItem::SyncTabPresentation(bool railCollapsed, bool verticalPresentation)
@@ -579,7 +579,7 @@ namespace winrt::TerminalApp::implementation
         }
         else
         {
-            SyncIcon(iconPath, ::Microsoft::Terminal::UI::AgentIcons::SourceForIconPath(iconPath, false));
+            SyncIcon(iconPath, ::Microsoft::Terminal::UI::TabIconHelpers::SourceForIconPath(iconPath, false));
         }
     }
 
@@ -998,21 +998,13 @@ namespace winrt::TerminalApp::implementation
     {
         const auto queryChanged = args.PropertyName() == L"SearchQuery";
         const auto recentSessionsChanged = args.PropertyName() == L"ShowRecentAgentSessions";
-        const auto filterChanged = args.PropertyName() == L"ShowAgentsOnly" || recentSessionsChanged;
+        const auto filterChanged = recentSessionsChanged;
         if (!queryChanged && !filterChanged)
         {
             return;
         }
         const auto previousUpdate = std::exchange(_updatingSidebarFilters, true);
         const auto restoreUpdate = wil::scope_exit([&]() noexcept { _updatingSidebarFilters = previousUpdate; });
-        if (args.PropertyName() == L"ShowAgentsOnly")
-        {
-            AgentsOnlyIndicator().Visibility(_sidebarFilters.ShowAgentsOnly() ? Visibility::Visible : Visibility::Collapsed);
-        }
-        if (recentSessionsChanged)
-        {
-            _agentFilterTelemetryPending = _sidebarFilters.ShowRecentAgentSessions();
-        }
         if (queryChanged)
         {
             if (!_sidebarFilters.HasSearchQuery())
@@ -1034,7 +1026,6 @@ namespace winrt::TerminalApp::implementation
             FilterChanged.raise(*this, nullptr);
         }
         _updateHistoryAgeTimer();
-        TryCompleteAgentFilterTelemetry();
         _updatingSidebarFilters = previousUpdate;
         _updateSearchEmptyState();
     }
@@ -1596,9 +1587,7 @@ namespace winrt::TerminalApp::implementation
     {
         if (item)
         {
-            const auto provider = item.ProviderDisplayName();
-            WUX::Automation::AutomationProperties::SetName(
-                container, provider.empty() ? item.Title() : item.Title() + L" \u00b7 " + provider);
+            WUX::Automation::AutomationProperties::SetName(container, item.Title());
             WUX::Automation::AutomationProperties::SetHelpText(
                 container, item.Status() == L"InUse" ? RS_(L"VerticalTabsHistoryInUseToolTip") : winrt::hstring{});
         }
@@ -2463,7 +2452,9 @@ namespace winrt::TerminalApp::implementation
 
     void TabStrip::FilterMode(TerminalApp::TabStripFilterMode value)
     {
-        _sidebarFilters.ShowAgentsOnly(value == TerminalApp::TabStripFilterMode::AgentsOnly);
+        // Agents-only filtering was removed with the agent feature; only the all-tabs filter remains.
+        (void)value;
+        _sidebarFilters.ShowAgentsOnly(false);
     }
 
     void TabStrip::SearchActive(bool value)
@@ -2517,46 +2508,11 @@ namespace winrt::TerminalApp::implementation
     bool TabStrip::_updateHistoryCompletionPresentation(const TerminalApp::TabStripHistoryItem& item)
     {
         const auto nativeItem = winrt::get_self<TabStripHistoryItem>(item);
-        const auto changed = nativeItem->SetUnreadActivity(_agentCompletionResolver && _agentCompletionResolver(item));
+        const auto changed = nativeItem->SetUnreadActivity(false);
         const auto style = _historyStatusTextStyle(nativeItem->ProgramStatus() ? nativeItem->DisplayStatus() : nativeItem->StatusForPresentation());
         const auto styleChanged = item.StatusTextStyle() != style;
         item.StatusTextStyle(style);
         return changed || styleChanged;
-    }
-
-    void TabStrip::SetAgentCompletionResolver(std::function<bool(const TerminalApp::TabStripHistoryItem&)> resolver)
-    {
-        _agentCompletionResolver = std::move(resolver);
-        RefreshHistoryAgentCompletions();
-    }
-
-    void TabStrip::RefreshHistoryAgentCompletions()
-    {
-        bool changed = false;
-        for (size_t index = 0; index < _historySnapshot.size(); ++index)
-        {
-            if (_updateHistoryCompletionPresentation(_historySnapshot[index]))
-            {
-                _historySearchTerms[index] = _buildHistorySearchTerms(_historySnapshot[index]);
-                changed = true;
-            }
-        }
-        for (const auto& item : _historyItems)
-        {
-            changed = _updateHistoryCompletionPresentation(item) || changed;
-            if (changed)
-            {
-                if (const auto container = ItemsList().ContainerFromItem(item).try_as<ListViewItem>())
-                {
-                    _applyHistoryRowForeground(container.ContentTemplateRoot().try_as<FrameworkElement>(), item);
-                    _applyHistoryRowAutomation(container, item);
-                }
-            }
-        }
-        if (changed)
-        {
-            _applyHistoryProjection(true);
-        }
     }
 
     void TabStrip::CommitHistorySnapshot(std::vector<TerminalApp::TabStripHistoryItem> items, const bool ready)
@@ -2591,12 +2547,11 @@ namespace winrt::TerminalApp::implementation
             }
             if (!item.IconSource())
             {
-                winrt::get_self<TabStripHistoryItem>(item)->SyncIcon(L"ms-appx:///AgentIcons/generic.svg");
+                winrt::get_self<TabStripHistoryItem>(item)->SyncIcon(hstring{});
             }
             _historySearchTerms.emplace_back(_buildHistorySearchTerms(item));
         }
         _applyHistoryProjection(true);
-        TryCompleteAgentFilterTelemetry();
     }
 
     void TabStrip::RefreshHistoryIcons(const std::function<hstring(const TerminalApp::TabStripHistoryItem&)>& resolveIconPath)
@@ -2606,23 +2561,6 @@ namespace winrt::TerminalApp::implementation
             winrt::get_self<TabStripHistoryItem>(item)->SyncIcon(resolveIconPath(item));
         }
         _applyHistoryProjection(true);
-    }
-
-    void TabStrip::TryCompleteAgentFilterTelemetry()
-    {
-        if (_historySnapshotReady && !_historyLoadPending &&
-            _historyError.empty() && _historyRefreshError.empty() &&
-            _sidebarFilters.RecentAgentSessionsVisible() && _agentFilterTelemetryPending)
-        {
-            _agentFilterTelemetryPending = false;
-            TraceLoggingWrite(
-                g_hTerminalAppProvider,
-                "SidebarAgentFilterApplied",
-                TraceLoggingDescription("User entered the sidebar agent view and its session rows loaded"),
-                TraceLoggingUInt32(_historyItems.Size(), "row_count"),
-                TraceLoggingKeyword(MICROSOFT_KEYWORD_MEASURES),
-                TelemetryPrivacyDataTag(PDT_ProductAndServiceUsage));
-        }
     }
 
     void TabStrip::_updateHistoryAgeTimer()
@@ -3041,18 +2979,6 @@ namespace winrt::TerminalApp::implementation
         _updateRichTabMetadataSelectionState();
     }
 
-    void TabStrip::RichTabAgentStatusVisible(bool value)
-    {
-        if (value && !_richTabAgentStatusVisible && _richTabMetadataSelectionCount() >= 2)
-        {
-            RichTabAgentStatusVisibleItem().IsChecked(false);
-            return;
-        }
-        _richTabAgentStatusVisible = value;
-        RichTabAgentStatusVisibleItem().IsChecked(value);
-        _updateRichTabMetadataSelectionState();
-    }
-
     void TabStrip::RichTabWorkingDirectoryVisible(bool value)
     {
         if (value && !_richTabWorkingDirectoryVisible && _richTabMetadataSelectionCount() >= 2)
@@ -3083,7 +3009,6 @@ namespace winrt::TerminalApp::implementation
         const auto visibility = value ? Visibility::Visible : Visibility::Collapsed;
         FilterTabsButton().Visibility(value && !_isRailCollapsed ? Visibility::Visible : Visibility::Collapsed);
         RichTabMetadataSectionItem().Visibility(visibility);
-        RichTabAgentStatusVisibleItem().Visibility(visibility);
         RichTabWorkingDirectoryVisibleItem().Visibility(visibility);
         RichTabRepositoryVisibleItem().Visibility(visibility);
         RichTabBranchVisibleItem().Visibility(visibility);
@@ -3092,7 +3017,6 @@ namespace winrt::TerminalApp::implementation
         if (!value)
         {
             FilterTabsButton().Flyout().Hide();
-            RichTabAgentStatusVisible(false);
             RichTabWorkingDirectoryVisible(false);
             RichTabRepositoryVisible(false);
             RichTabBranchVisible(false);
@@ -3134,8 +3058,7 @@ namespace winrt::TerminalApp::implementation
 
     uint32_t TabStrip::_richTabMetadataSelectionCount() const noexcept
     {
-        return static_cast<uint32_t>(_richTabAgentStatusVisible) +
-               static_cast<uint32_t>(_richTabWorkingDirectoryVisible) +
+        return static_cast<uint32_t>(_richTabWorkingDirectoryVisible) +
                static_cast<uint32_t>(_richTabRepositoryVisible) +
                static_cast<uint32_t>(_richTabBranchVisible) +
                static_cast<uint32_t>(_richTabChangesVisible);
@@ -3145,7 +3068,6 @@ namespace winrt::TerminalApp::implementation
     {
         const auto canSelectAnother = _richTabMetadataSelectionCount() < 2;
 
-        RichTabAgentStatusVisibleItem().IsEnabled(_richTabAgentStatusVisible || canSelectAnother);
         RichTabWorkingDirectoryVisibleItem().IsEnabled(_richTabWorkingDirectoryVisible || canSelectAnother);
         RichTabRepositoryVisibleItem().IsEnabled(_richTabGitAvailable && (_richTabRepositoryVisible || canSelectAnother));
         RichTabBranchVisibleItem().IsEnabled(_richTabGitAvailable && (_richTabBranchVisible || canSelectAnother));
@@ -3214,13 +3136,6 @@ namespace winrt::TerminalApp::implementation
         VisibleFieldsChanged.raise(*this, nullptr);
     }
 
-    void TabStrip::OnRichTabAgentStatusVisibleClick(IInspectable const&, WUX::RoutedEventArgs const&)
-    {
-        _keepRichTabMetadataFlyoutOpen = true;
-        RichTabAgentStatusVisible(RichTabAgentStatusVisibleItem().IsChecked());
-        VisibleFieldsChanged.raise(*this, nullptr);
-    }
-
     void TabStrip::OnRichTabWorkingDirectoryVisibleClick(IInspectable const&, WUX::RoutedEventArgs const&)
     {
         _keepRichTabMetadataFlyoutOpen = true;
@@ -3235,16 +3150,11 @@ namespace winrt::TerminalApp::implementation
         VisibleFieldsChanged.raise(*this, nullptr);
     }
 
-    void TabStrip::OnAgentsOnlyFilterMenuItemClick(IInspectable const&, WUX::RoutedEventArgs const&)
-    {
-        SearchActive(false);
-    }
-
     void TabStrip::OnDisplayOptionsOpened(IInspectable const&, IInspectable const&)
     {
         _displayOptionsKeyDownRevoker.revoke();
         // The flyout's input route does not pass through the sidebar's visual tree.
-        for (auto parent = WUX::Media::VisualTreeHelper::GetParent(AgentsOnlyFilterMenuItem());
+        for (auto parent = WUX::Media::VisualTreeHelper::GetParent(RichTabMetadataSectionItem());
              parent;
              parent = WUX::Media::VisualTreeHelper::GetParent(parent))
         {
@@ -3888,15 +3798,6 @@ namespace winrt::TerminalApp::implementation
         append(item.Cwd());
         append(item.Subtitle() + item.StatusText());
         append(item.Subtitle() + L" \u00b7 " + item.StatusText());
-        auto providerLabel = item.ProviderDisplayName();
-        if (item.AgentSource() == L"wsl" && !item.WslDistro().empty())
-        {
-            providerLabel = providerLabel + L" \u00b7 " + item.WslDistro();
-        }
-        append(providerLabel + L" \u00b7 " + item.Subtitle() + L" \u00b7 " + item.StatusText());
-        append(item.AgentId());
-        append(item.ProviderDisplayName());
-        append(item.AgentSource());
         append(item.WslDistro());
         append(item.Status());
         if (item.IsLive())
@@ -3944,16 +3845,12 @@ namespace winrt::TerminalApp::implementation
     {
         return left == right ||
                (left.SessionId() == right.SessionId() &&
-                left.AgentId() == right.AgentId() &&
-                left.AgentSource() == right.AgentSource() &&
                 left.WslDistro() == right.WslDistro() &&
                 left.SessionUniverse() == right.SessionUniverse() &&
                 left.Title() == right.Title() &&
                 left.Subtitle() == right.Subtitle() &&
                 left.SearchQuery() == right.SearchQuery() &&
-                left.ProviderDisplayName() == right.ProviderDisplayName() &&
                 left.Cwd() == right.Cwd() &&
-                left.IsAgentPane() == right.IsAgentPane() &&
                 (!includeStatus ||
                  (left.Status() == right.Status() &&
                   winrt::get_self<TabStripHistoryItem>(left)->HasUnreadActivity() == winrt::get_self<TabStripHistoryItem>(right)->HasUnreadActivity() &&
@@ -3971,8 +3868,6 @@ namespace winrt::TerminalApp::implementation
     {
         const auto sameHistoryKey = [](const auto& left, const auto& right) {
             return left.SessionId() == right.SessionId() &&
-                   left.AgentId() == right.AgentId() &&
-                   left.AgentSource() == right.AgentSource() &&
                    left.WslDistro() == right.WslDistro() &&
                    left.SessionUniverse() == right.SessionUniverse();
         };
@@ -3985,8 +3880,7 @@ namespace winrt::TerminalApp::implementation
                 {
                     for (const auto& item : _historySnapshot)
                     {
-                        if (item.SessionId() == session.sessionId && item.AgentId() == session.agentId &&
-                            item.AgentSource() == session.inferredAgentSource &&
+                        if (item.SessionId() == session.sessionId &&
                             item.WslDistro() == session.inferredWslDistro &&
                             item.SessionUniverse() == session.inferredSessionUniverse &&
                             item.PaneSessionId().empty())
@@ -4002,8 +3896,7 @@ namespace winrt::TerminalApp::implementation
                 bool paneAmbiguous = false;
                 for (const auto& item : _historySnapshot)
                 {
-                    if (item.SessionId() != session.sessionId ||
-                        (!session.agentId.empty() && item.AgentId() != session.agentId))
+                    if (item.SessionId() != session.sessionId)
                     {
                         continue;
                     }
@@ -4066,19 +3959,17 @@ namespace winrt::TerminalApp::implementation
             const auto historyKey = [](const auto& item) {
                 return std::array{
                     item.SessionId(),
-                    item.AgentId(),
-                    item.AgentSource(),
                     item.WslDistro(),
                     item.SessionUniverse()
                 };
             };
-            std::set<std::array<winrt::hstring, 5>> visibleKeys;
+            std::set<std::array<winrt::hstring, 3>> visibleKeys;
             for (const auto& item : visibleItems)
             {
                 visibleKeys.emplace(historyKey(item));
             }
             // Preserve surviving rows when membership changes, and update status in place.
-            std::set<std::array<winrt::hstring, 5>> retainedKeys;
+            std::set<std::array<winrt::hstring, 3>> retainedKeys;
             for (uint32_t index = _historyItems.Size(); index > 0; --index)
             {
                 const auto key = historyKey(_historyItems.GetAt(index - 1));

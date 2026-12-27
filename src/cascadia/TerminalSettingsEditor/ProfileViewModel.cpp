@@ -9,8 +9,6 @@
 #include "IconPicker.h"
 
 #include "../WinRTUtils/inc/Utils.h"
-#include "../inc/AgentRegistry.h"
-#include "../inc/AgentProfileUtils.h"
 #include "../inc/ShellIntegrationProfileGate.h"
 #include "../inc/WslShellIntegration.h"
 #include "../inc/WtaProcess.h"
@@ -36,47 +34,9 @@ namespace winrt::Microsoft::Terminal::Settings::Editor::implementation
     Windows::Foundation::Collections::IObservableVector<Editor::Font> ProfileViewModel::_MonospaceFontList{ nullptr };
     Windows::Foundation::Collections::IObservableVector<Editor::Font> ProfileViewModel::_FontList{ nullptr };
 
-    static winrt::hstring _AgentDisplayName(const std::wstring_view id)
-    {
-        namespace Registry = ::Microsoft::Terminal::Settings::Model::AgentRegistry;
-        for (const auto& agent : Registry::BuiltinAcpAgents)
-        {
-            if (agent.id == id)
-            {
-                return winrt::hstring{ agent.displayName };
-            }
-        }
-        for (const auto& agent : Registry::BuiltinDelegateAgents)
-        {
-            if (agent.id == id)
-            {
-                return winrt::hstring{ agent.displayName };
-            }
-        }
-        return id.empty() ? winrt::hstring{ L"Agent" } : winrt::hstring{ id };
-    }
-
     hstring ProfileViewModel::LaunchCommandline() const
     {
-        if (std::wstring_view{ _profile.AgentProfileId() }.starts_with(L"custom:"))
-        {
-            // Edit the native command independently of structured startup options;
-            // never save the composed preview back and append those options twice.
-            return Commandline();
-        }
-        return IsManagedAgentProfile() ?
-                   hstring{ ::Microsoft::Terminal::AgentProfiles::Command(_profile) } :
-                   Commandline();
-    }
-
-    bool ProfileViewModel::IsManagedAgentProfile() const
-    {
-        return ::Microsoft::Terminal::AgentProfiles::IsManaged(_profile);
-    }
-
-    bool ProfileViewModel::IsAgentProfilePolicyBlocked() const
-    {
-        return false;
+        return Commandline();
     }
 
     void ProfileViewModel::LaunchCommandline(const hstring& value)
@@ -119,10 +79,6 @@ namespace winrt::Microsoft::Terminal::Settings::Editor::implementation
                 // notify listener that all starting directory related values might have changed
                 // NOTE: this is similar to what is done with BackgroundImagePath above
                 _NotifyChanges(L"UseParentProcessDirectory", L"CurrentStartingDirectoryPreview");
-            }
-            else if (viewModelProperty == L"AgentProfileModel" || viewModelProperty == L"AgentProfileArguments")
-            {
-                _NotifyChanges(L"IsManagedAgentProfile", L"LaunchCommandline");
             }
             else if (viewModelProperty == L"AntialiasingMode")
             {

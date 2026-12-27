@@ -21,11 +21,7 @@
     <ClCompile Include="SshHostGenerator.cpp">
       <Filter>profileGeneration</Filter>
     </ClCompile>
-    <ClCompile Include="AgentProfileGenerator.cpp">
-      <Filter>profileGeneration</Filter>
-    </ClCompile>
     <ClCompile Include="CascadiaSettings.cpp" />
-    <ClCompile Include="AgentPolicy.cpp" />
     <ClCompile Include="CascadiaSettingsSerialization.cpp" />
     <ClCompile Include="GlobalAppSettings.cpp" />
     <ClCompile Include="KeyChordSerialization.cpp" />
@@ -68,11 +64,7 @@
     <ClInclude Include="SshHostGenerator.h">
       <Filter>profileGeneration</Filter>
     </ClInclude>
-    <ClInclude Include="AgentProfileGenerator.h">
-      <Filter>profileGeneration</Filter>
-    </ClInclude>
     <ClInclude Include="CascadiaSettings.h" />
-    <ClInclude Include="..\inc\AgentPolicy.h" />
     <ClInclude Include="GlobalAppSettings.h" />
     <ClInclude Include="TerminalSettingsSerializationHelpers.h" />
     <ClInclude Include="KeyChordSerialization.h" />

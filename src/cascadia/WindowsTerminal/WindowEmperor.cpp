@@ -333,7 +333,6 @@ void WindowEmperor::CreateNewWindow(winrt::TerminalApp::WindowRequestedArgs args
 
     // Wire the new window's TerminalPage::ProtocolVtSequenceReceived
     // into the COM fan-out so events emitted by panes in this window
-    // (agent-pane attach_pane / detach_pane, autofix OSC 133;D, etc.)
     // actually reach connected wta clients. Without this, only the
     // first-opened window's events propagate.
     TerminalProtocolComServer::s_OnWindowAdded(addedHost);
@@ -1216,17 +1215,6 @@ std::vector<winrt::TerminalApp::TerminalPage> WindowEmperor::GetProtocolPages() 
         }
     }
     return pages;
-}
-
-void WindowEmperor::TrackPaneAgentSession(const winrt::hstring& eventJson)
-{
-    LOG_HR_IF(E_ABORT, !_keptDispatcher.TryEnqueue([manager = _keptManager, eventJson]() {
-        try
-        {
-            manager.OnPaneAgentSessionChanged(eventJson);
-        }
-        CATCH_LOG()
-    }));
 }
 
 safe_void_coroutine WindowEmperor::_showMessageBox(winrt::hstring message, bool error)

@@ -57,7 +57,6 @@ struct PaneResources
     winrt::Windows::UI::Xaml::Media::SolidColorBrush focusedBorderBrush{ nullptr };
     winrt::Windows::UI::Xaml::Media::SolidColorBrush unfocusedBorderBrush{ nullptr };
     winrt::Windows::UI::Xaml::Media::SolidColorBrush broadcastBorderBrush{ nullptr };
-    winrt::Windows::UI::Xaml::Media::SolidColorBrush agentFocusedBorderBrush{ nullptr };
 };
 
 class Pane : public std::enable_shared_from_this<Pane>
@@ -82,8 +81,6 @@ public:
     // Method Description:
     // - If this is a leaf pane, return its profile.
     // - If this is a branch/root pane, return nullptr.
-    // - Unwraps AgentPaneContent so callers see the underlying TermControl's
-    //   profile, matching _getTerminalContent()'s behavior.
     winrt::Microsoft::Terminal::Settings::Model::Profile GetProfile() const
     {
         if (const auto& c{ _getTerminalContent() })
@@ -108,7 +105,7 @@ public:
         std::optional<uint32_t> focusedPaneId;
         uint32_t panesCreated;
     };
-    BuildStartupState BuildStartupActions(uint32_t currentId, uint32_t nextId, winrt::TerminalApp::BuildStartupKind kind, bool persistAgentPanes = true);
+    BuildStartupState BuildStartupActions(uint32_t currentId, uint32_t nextId, winrt::TerminalApp::BuildStartupKind kind);
     winrt::Microsoft::Terminal::Settings::Model::INewContentArgs GetTerminalArgsForPane(winrt::TerminalApp::BuildStartupKind kind) const;
 
     void UpdateSettings(const winrt::Microsoft::Terminal::Settings::Model::CascadiaSettings& settings);
@@ -138,8 +135,6 @@ public:
                                      float splitSize = 0.5f,
                                      bool animate = true);
     std::shared_ptr<Pane> DetachPane(std::shared_ptr<Pane> pane);
-
-    bool RepositionAgentPane(winrt::Microsoft::Terminal::Settings::Model::SplitDirection splitDirection);
 
     int GetLeafPaneCount() const noexcept;
 
@@ -172,12 +167,6 @@ public:
 
     bool ContainsReadOnly() const;
 
-    bool ContainsAgentPane() const noexcept;
-    bool IsAgentPane() const noexcept;
-    void IsAgentPane(bool value) noexcept;
-    bool IsSourceOfAgentPane() const noexcept;
-    void SetSourceOfAgentPane(bool value) noexcept;
-    void SetAgentChipVisible(bool value);
     winrt::guid GetSessionId() const;
     bool IsHidden() const noexcept { return _hidden; }
 
@@ -288,11 +277,6 @@ private:
     // drag-to-resize. Lazily created the first time we need it.
     winrt::Windows::UI::Xaml::Controls::Border _splitter{ nullptr };
 
-    // Blue "Agent" pill shown at the bottom-right corner of the pane the
-    // agent is about to act on. Visibility is driven from the outside
-    // (Tab / protocol-event layer) — this struct just owns the chrome.
-    winrt::Windows::UI::Xaml::Controls::Border _agentChip{ nullptr };
-
     PaneResources _themeResources;
 
 #pragma region Properties that need to be transferred between child / parent panes upon splitting / closing
@@ -325,8 +309,6 @@ private:
     bool _zoomed{ false };
     bool _hidden{ false };
     bool _broadcastEnabled{ false };
-    bool _isAgentPane{ false };
-    bool _isSourceOfAgentPane{ false };
     bool _focusBorderEnabled{ true };
 
     // Mouse drag-to-resize state on the splitter.
@@ -352,8 +334,6 @@ private:
     void _ApplySplitDefinitions();
     void _SetupEntranceAnimation();
     void _UpdateBorders();
-    void _EnsureAgentChip();
-    void _UpdateAgentChipBackground();
     void _SetFocusBorderEnabled(bool value);
     Borders _GetCommonBorders();
     winrt::Windows::UI::Xaml::Media::SolidColorBrush _ComputeBorderColor();

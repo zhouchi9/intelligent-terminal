@@ -4,7 +4,6 @@
 #pragma once
 
 #include "MainPage.g.h"
-#include "ShellIntegrationSaveState.h"
 #include "Breadcrumb.g.h"
 #include "NavigateToPageArgs.g.h"
 #include "Utils.h"
@@ -14,7 +13,6 @@
 
 namespace winrt::Microsoft::Terminal::Settings::Editor::implementation
 {
-    struct SessionHooksRequest;
     struct Breadcrumb : BreadcrumbT<Breadcrumb>
     {
         Breadcrumb(IInspectable tag, winrt::hstring label, BreadcrumbSubPage subPage) :
@@ -51,7 +49,6 @@ namespace winrt::Microsoft::Terminal::Settings::Editor::implementation
     {
         MainPage() = delete;
         MainPage(const Model::CascadiaSettings& settings);
-        ~MainPage();
 
         void UpdateSettings(const Model::CascadiaSettings& settings);
 
@@ -63,9 +60,7 @@ namespace winrt::Microsoft::Terminal::Settings::Editor::implementation
         void SettingsNav_ItemInvoked(const Microsoft::UI::Xaml::Controls::NavigationView& sender, const Microsoft::UI::Xaml::Controls::NavigationViewItemInvokedEventArgs& args);
         void SettingsNav_PaneOpened(const Microsoft::UI::Xaml::Controls::NavigationView& sender, const Windows::Foundation::IInspectable& args);
         void SettingsNav_PaneClosed(const Microsoft::UI::Xaml::Controls::NavigationView& sender, const Windows::Foundation::IInspectable& args);
-        void AgentProfilesIntroductionTip_Closed(const Microsoft::UI::Xaml::Controls::TeachingTip& sender, const Windows::Foundation::IInspectable& args);
         void SaveButton_Click(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& args);
-        winrt::fire_and_forget _RestoreSessionHooksAsync(std::shared_ptr<SessionHooksRequest> request);
         void ResetButton_Click(const Windows::Foundation::IInspectable& sender, const Windows::UI::Xaml::RoutedEventArgs& args);
         void BreadcrumbBar_ItemClicked(const Microsoft::UI::Xaml::Controls::BreadcrumbBar& sender, const Microsoft::UI::Xaml::Controls::BreadcrumbBarItemClickedEventArgs& args);
 
@@ -74,7 +69,6 @@ namespace winrt::Microsoft::Terminal::Settings::Editor::implementation
         uint64_t GetHostingWindow() const noexcept;
 
         winrt::Windows::UI::Xaml::Media::Brush BackgroundBrush();
-        void SetAgentProfilesIntroductionPresentationGate(const Editor::AgentProfilesIntroductionPresentationGate& gate);
 
         Windows::Foundation::Collections::IObservableVector<IInspectable> Breadcrumbs() noexcept;
         Editor::ExtensionsViewModel ExtensionsVM() const noexcept { return _extensionsVM; }
@@ -92,9 +86,6 @@ namespace winrt::Microsoft::Terminal::Settings::Editor::implementation
 
         Model::CascadiaSettings _settingsSource;
         Model::CascadiaSettings _settingsClone;
-        ::Microsoft::Terminal::Settings::Editor::ShellIntegrationSaveState _shellIntegrationSaveState;
-        bool _sessionsToggleEdited = false;
-        bool _saveRetryPending = false;
 
         std::optional<HWND> _hostingHwnd;
 
@@ -116,14 +107,6 @@ namespace winrt::Microsoft::Terminal::Settings::Editor::implementation
         Microsoft::UI::Xaml::Controls::NavigationViewItem _FindProfileNavItem(winrt::guid profileGuid) const;
 
         void _AnnounceNavPaneState(bool opened);
-        void _TryShowAgentProfilesIntroduction();
-        bool _CanShowAgentProfilesIntroduction(bool requireTarget = true);
-        void _UpdateAgentProfilesIntroductionPopup() noexcept;
-        bool _IsAgentProfilesIntroductionPopupVisible();
-        void _ConfirmAgentProfilesIntroduction(Windows::Foundation::TimeSpan frame) noexcept;
-        std::optional<Windows::Foundation::Rect> _GetAgentProfilesIntroductionTargetBounds();
-        void _ReleaseAgentProfilesIntroduction() noexcept;
-
         void _UpdateBackgroundForMica();
         void _MoveXamlParsedNavItemsIntoItemSource();
 
@@ -144,24 +127,6 @@ namespace winrt::Microsoft::Terminal::Settings::Editor::implementation
         Windows::UI::Xaml::Data::INotifyPropertyChanged::PropertyChanged_revoker _ntmViewModelChangedRevoker;
         Windows::UI::Xaml::Data::INotifyPropertyChanged::PropertyChanged_revoker _extensionsViewModelChangedRevoker;
 
-        Windows::UI::Xaml::DispatcherTimer _agentProfilesIntroductionTimer{ nullptr };
-        Windows::UI::Xaml::FrameworkElement::LayoutUpdated_revoker _agentProfilesIntroductionLayoutRevoker;
-        Windows::UI::Xaml::Media::CompositionTarget::Rendering_revoker _agentProfilesIntroductionRenderingRevoker;
-        Windows::UI::Xaml::Controls::Primitives::Popup _agentProfilesIntroductionPopup{ nullptr };
-        uint64_t _agentProfilesIntroductionClaim{ 0 };
-        uint64_t _agentProfilesIntroductionGeneration{ 0 };
-        Editor::AgentProfilesIntroductionPresentationGate _agentProfilesIntroductionPresentationGate{ nullptr };
-        enum class AgentProfilesIntroductionPhase
-        {
-            Idle,
-            Opening,
-            Confirmed
-        };
-        AgentProfilesIntroductionPhase _agentProfilesIntroductionPhase{ AgentProfilesIntroductionPhase::Idle };
-        bool _agentProfilesIntroductionRevealRequested{ false };
-        bool _agentProfilesIntroductionScrollRequested{ false };
-        std::optional<Windows::Foundation::TimeSpan> _agentProfilesIntroductionFrame;
-        std::optional<Windows::Foundation::Rect> _agentProfilesIntroductionTargetBounds;
     };
 }
 

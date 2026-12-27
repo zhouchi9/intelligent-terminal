@@ -17,8 +17,6 @@
 #include "ITerminalProtocol.h"
 #include "../../cascadia/inc/TerminalProtocolProxyRegistration.h"
 #include "../../cascadia/inc/WslDistroName.h"
-#include "../../cascadia/inc/AgentPolicy.h"
-#include "../../cascadia/inc/CustomAcpAgentCommands.h"
 
 #include <CLI/CLI.hpp>
 
@@ -322,74 +320,6 @@ static BSTR Bstr(const std::string& s)
     return SysAllocString(winrt::to_hstring(s).c_str());
 }
 
-static std::string EnvironmentValue(const wchar_t* name)
-{
-    const auto required = GetEnvironmentVariableW(name, nullptr, 0);
-    if (required == 0)
-    {
-        return {};
-    }
-
-    std::wstring value(required, L'\0');
-    const auto written = GetEnvironmentVariableW(name, value.data(), required);
-    if (written == 0 || written >= required)
-    {
-        return {};
-    }
-    value.resize(written);
-    return winrt::to_string(winrt::hstring{ value });
-}
-
-static bool IsRegisteredWslDistro(const std::string_view name)
-{
-    if (!::Microsoft::Terminal::WslDistroName::IsSafe(name))
-    {
-        return false;
-    }
-    wil::unique_hkey root;
-    const auto opened = RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Lxss", 0, KEY_READ, root.put());
-    if (opened != ERROR_SUCCESS)
-    {
-        return false;
-    }
-    const std::wstring expected{ name.begin(), name.end() };
-    for (DWORD index = 0;; ++index)
-    {
-        wchar_t keyName[256]{};
-        DWORD keyLength = ARRAYSIZE(keyName);
-        const auto result = RegEnumKeyExW(root.get(), index, keyName, &keyLength, nullptr, nullptr, nullptr, nullptr);
-        if (result == ERROR_NO_MORE_ITEMS)
-        {
-            return false;
-        }
-        if (result != ERROR_SUCCESS)
-        {
-            LOG_WIN32(result);
-            return false;
-        }
-        wchar_t registeredName[257]{};
-        DWORD bytes = sizeof(registeredName);
-        if (RegGetValueW(root.get(), keyName, L"DistributionName", RRF_RT_REG_SZ, nullptr, registeredName, &bytes) == ERROR_SUCCESS &&
-            CompareStringOrdinal(registeredName, -1, expected.c_str(), -1, TRUE) == CSTR_EQUAL)
-        {
-            return true;
-        }
-    }
-}
-
-static std::string AgentSessionIdFromEnvironment(const std::string& cliSource)
-{
-    if (cliSource == "copilot")
-        return EnvironmentValue(L"COPILOT_SESSION_ID");
-    if (cliSource == "claude")
-        return EnvironmentValue(L"CLAUDE_SESSION_ID");
-    if (cliSource == "gemini")
-        return EnvironmentValue(L"GEMINI_SESSION_ID");
-    if (cliSource == "codex")
-        return EnvironmentValue(L"CODEX_SESSION_ID");
-    return {};
-}
-
 // Parse a base-10 unsigned 64-bit integer without throwing (unlike std::stoull,
 // which aborts wtcli on non-numeric input). Returns false on empty, non-numeric,
 // trailing-garbage, or overflowing input.
@@ -661,18 +591,7 @@ int wmain(int argc, wchar_t** argv)
 
     // ── get-settings ──
     auto* getSettingsCmd = app.add_subcommand("get-settings", "Read the current Terminal settings");
-    bool customAcpCommands = false;
-    getSettingsCmd->add_flag("--custom-acp-commands", customAcpCommands, "Project the policy-allowed configured custom ACP commands");
     getSettingsCmd->callback([&]() {
-        if (customAcpCommands)
-        {
-            Microsoft::Terminal::Settings::Model::AgentPolicy::Reload();
-            if (!Microsoft::Terminal::Settings::Model::AgentPolicy::IsCustomAgentAllowed())
-            {
-                PrintJson(Json::Value{ Json::objectValue });
-                return;
-            }
-        }
         auto server = connect();
         if (!server) return;
         Json::Value settings;
@@ -682,19 +601,6 @@ int wmain(int argc, wchar_t** argv)
             fprintf(stderr, "GetSettings failed: 0x%08X\n", static_cast<uint32_t>(hr));
             exitCode = 1;
             return;
-        }
-        if (customAcpCommands)
-        {
-            try
-            {
-                settings = Microsoft::Terminal::Settings::Model::ProjectCustomAcpAgentCommands(settings);
-            }
-            catch (...)
-            {
-                fprintf(stderr, "Custom ACP catalog projection failed: invalid catalog settings\n");
-                exitCode = 1;
-                return;
-            }
         }
         PrintJson(settings);
     });
@@ -858,7 +764,7 @@ int wmain(int argc, wchar_t** argv)
     });
 
     // ── new-tab ──
-    std::string newTabCommand, newTabTitle, newTabCwd, newTabProfile, newTabAgentProvider;
+    std::string newTabCommand, newTabTitle, newTabCwd, newTabProfile;
     uint64_t newTabWindowId = 0;
     bool newTabBackground = false;
     auto* newTabCmd = app.add_subcommand("new-tab", "Create a new tab")->alias("neww");
@@ -866,7 +772,6 @@ int wmain(int argc, wchar_t** argv)
     newTabCmd->add_option("-n,--title", newTabTitle, "Tab title");
     newTabCmd->add_option("-d,--cwd", newTabCwd, "Starting directory");
     newTabCmd->add_option("-p,--profile", newTabProfile, "Profile");
-    newTabCmd->add_option("--agent-provider", newTabAgentProvider, "Native interactive agent CLI provider ID");
     newTabCmd->add_option("-w,--window-id", newTabWindowId, "Target window ID (0 uses the most recent window)");
     newTabCmd->add_flag("--background", newTabBackground, "Create the tab without selecting it");
     newTabCmd->callback([&]() {
@@ -875,16 +780,6 @@ int wmain(int argc, wchar_t** argv)
         wil::unique_bstr profile{ Bstr(newTabProfile) }, command{ Bstr(newTabCommand) }, title{ Bstr(newTabTitle) }, cwd{ Bstr(newTabCwd) };
         Json::Value result;
         auto hr = CallJson([&](BSTR* j) {
-            if (newTabCmd->get_option("--agent-provider")->count())
-            {
-                const auto support = SupportsCapability(server.get(), "create_agent_cli_tab");
-                RETURN_IF_FAILED(support);
-                RETURN_HR_IF(E_NOINTERFACE, support != S_OK);
-                winrt::com_ptr<ITerminalProtocolNativeAgent> nativeAgent;
-                RETURN_IF_FAILED(server->QueryInterface(__uuidof(ITerminalProtocolNativeAgent), nativeAgent.put_void()));
-                wil::unique_bstr provider{ Bstr(newTabAgentProvider) };
-                return nativeAgent->CreateAgentCliTab(newTabWindowId, profile.get(), command.get(), title.get(), cwd.get(), false, newTabBackground, provider.get(), j);
-            }
             return server->CreateTab(newTabWindowId, profile.get(), command.get(), title.get(), cwd.get(), false, newTabBackground, j);
         },
                            result);
@@ -895,85 +790,8 @@ int wmain(int argc, wchar_t** argv)
             FormatCreatedTabHuman(result);
     });
 
-    // Internal native resume creation uses the same direct result transport as new-tab.
-    std::string nativeResumeJson;
-    uint64_t nativeResumeWindowId = 0;
-    auto* nativeResumeCmd = app.add_subcommand("native-profile-resume", "Create a native profile resume tab and return its receipt");
-    nativeResumeCmd->add_option("json", nativeResumeJson, "Native resume request JSON")->required();
-    nativeResumeCmd->add_option("-w,--window-id", nativeResumeWindowId, "Exact target window ID")->required();
-    auto* nativeResumeProbe = app.add_subcommand("wsl-cli-resume-capability", "Check WSL resume capability without opening a tab");
-    nativeResumeProbe->callback([&]() {
-        auto server = ConnectToTerminal(nullptr, nullptr, false, false, false, TerminalConnectionMode::ExistingOnly);
-        if (!server)
-        {
-            exitCode = 1;
-            return;
-        }
-        const auto support = SupportsCapability(server.get(), "create_wsl_cli_resume_tab_v1");
-        if (FAILED(support))
-        {
-            fprintf(stderr, "Could not read WSL resume capability: 0x%08X\n", static_cast<uint32_t>(support));
-            exitCode = 1;
-            return;
-        }
-        Json::Value result;
-        result["wsl_cli_resume_v1"] = support == S_OK;
-        PrintJson(result);
-    });
-    nativeResumeCmd->callback([&]() {
-        Json::Value request;
-        const bool wslResume = Microsoft::Terminal::Protocol::Parsing::ParseJson(nativeResumeJson, request) &&
-                               request.isObject() && request["params"].isObject() &&
-                               request["params"]["resume_target"] == "wsl_cli_v1";
-        const auto rejectWslResume = [&](const char* reason) {
-            Json::Value receipt;
-            receipt["request_id"] = request["params"]["request_id"];
-            receipt["success"] = false;
-            receipt["error"] = reason;
-            PrintJson(receipt);
-            exitCode = 1;
-        };
-        auto server = ConnectToTerminal(nullptr, nullptr, false, false, false, TerminalConnectionMode::ExistingOnly);
-        if (!server)
-        {
-            if (wslResume)
-            {
-                rejectWslResume("WSL resume requires a running Terminal.");
-                return;
-            }
-            fprintf(stderr, "Native profile resume requires a running Terminal.\n");
-            exitCode = 1;
-            return;
-        }
-        Json::Value result;
-        bool createCalled = false;
-        auto hr = CallJson([&](BSTR* j) {
-            const auto support = SupportsCapability(server.get(), wslResume ? "create_wsl_cli_resume_tab_v1" : "create_native_profile_resume_tab");
-            RETURN_IF_FAILED(support);
-            RETURN_HR_IF(E_NOINTERFACE, support != S_OK);
-            winrt::com_ptr<ITerminalProtocolNativeAgent> nativeAgent;
-            RETURN_IF_FAILED(server->QueryInterface(__uuidof(ITerminalProtocolNativeAgent), nativeAgent.put_void()));
-            wil::unique_bstr request{ Bstr(nativeResumeJson) };
-            createCalled = true;
-            return nativeAgent->CreateNativeProfileResumeTab(nativeResumeWindowId, request.get(), j);
-        },
-                           result);
-        if (FAILED(hr))
-        {
-            if (wslResume && !createCalled)
-            {
-                rejectWslResume("Terminal does not support WSL resume or the target window no longer exists.");
-                return;
-            }
-            fprintf(stderr, "Native profile resume failed: 0x%08X\n", static_cast<uint32_t>(hr));
-            exitCode = 1;
-            return;
-        }
-        PrintJson(result);
-    });
-
     // ── split-pane ──
-    std::string splitPaneTarget, splitPaneCommand, splitPaneDirection, splitPaneProfile, splitPaneAgentProvider;
+    std::string splitPaneTarget, splitPaneCommand, splitPaneDirection, splitPaneProfile;
     bool splitHorizontal = false, splitVertical = false;
     double splitSize = 0.5;
     auto* splitPaneCmd = app.add_subcommand("split-pane", "Split a pane")->alias("splitw");
@@ -984,7 +802,6 @@ int wmain(int argc, wchar_t** argv)
     splitPaneCmd->add_option("-s,--size", splitSize, "Size fraction");
     splitPaneCmd->add_option("-c,--command", splitPaneCommand, "Command to run");
     splitPaneCmd->add_option("-p,--profile", splitPaneProfile, "Profile");
-    splitPaneCmd->add_option("--agent-provider", splitPaneAgentProvider, "Native interactive agent CLI provider ID");
     splitPaneCmd->callback([&]() {
         auto server = connect();
         if (!server) return;
@@ -1001,16 +818,6 @@ int wmain(int argc, wchar_t** argv)
         wil::unique_bstr dirB{ Bstr(dir) }, profile{ Bstr(splitPaneProfile) }, command{ Bstr(splitPaneCommand) };
         Json::Value result;
         auto hr = CallJson([&](BSTR* j) {
-            if (splitPaneCmd->get_option("--agent-provider")->count())
-            {
-                const auto support = SupportsCapability(server.get(), "split_agent_cli_pane");
-                RETURN_IF_FAILED(support);
-                RETURN_HR_IF(E_NOINTERFACE, support != S_OK);
-                winrt::com_ptr<ITerminalProtocolNativeAgent> nativeAgent;
-                RETURN_IF_FAILED(server->QueryInterface(__uuidof(ITerminalProtocolNativeAgent), nativeAgent.put_void()));
-                wil::unique_bstr provider{ Bstr(splitPaneAgentProvider) };
-                return nativeAgent->SplitAgentCliPane(sessionId, dirB.get(), static_cast<float>(splitSize), profile.get(), command.get(), true, provider.get(), j);
-            }
             return server->SplitPane(sessionId, dirB.get(), static_cast<float>(splitSize), profile.get(), command.get(), true, j);
         },
                            result);
@@ -1313,14 +1120,6 @@ int wmain(int argc, wchar_t** argv)
     });
 
     // ── send-event ──
-    //
-    // Also the transport every hook bundle installed before the native
-    // `agent-hook` bridge still uses. Those bundles live in each CLI's own
-    // plugin cache, which a Terminal upgrade never rewrites and whose
-    // auto-refresh can fail outright, so they keep calling this subcommand
-    // indefinitely. Removing it as superseded would silently stop tracking
-    // every user whose hooks never refreshed.
-    // Guarded by Feature.LegacyHookBundle.Tests.ps1 (C270).
     std::string sendEventType, sendEventJson, sendEventPaneTarget;
     auto* sendEventCmd = app.add_subcommand("send-event", "Publish an event to all listeners")->alias("se");
     sendEventCmd->add_option("-p,--pane", sendEventPaneTarget, "Source session ID (GUID); omit when the source pane is unknown");
@@ -1359,123 +1158,6 @@ int wmain(int argc, wchar_t** argv)
         {
             fprintf(stderr, "SendEvent failed: 0x%08X\n", static_cast<uint32_t>(hr));
             exitCode = 1;
-        }
-    });
-
-    // ── agent-hook ──
-    // Native hook bridge. It deliberately never writes to stdout/stderr and
-    // never returns a failure because hook failures can block agent actions.
-    std::string agentHookEventType, agentHookCliSource;
-    auto* agentHookCmd = app.add_subcommand("agent-hook", "Forward an agent lifecycle hook from stdin");
-    agentHookCmd->add_option("-e,--event", agentHookEventType, "WTA agent event type")->required();
-    agentHookCmd->add_option("-c,--cli-source", agentHookCliSource, "Source agent CLI")->required();
-    agentHookCmd->callback([&]() {
-        try
-        {
-            // A shell-pane session always has both values. The shared ACP
-            // process has no pane identity and is already tracked over ACP, so
-            // dropping it here also prevents events from binding to the active
-            // user pane.
-            const auto paneGuid = GuidFromString(EnvironmentValue(L"WT_SESSION"), true);
-            if (EnvironmentValue(L"WT_COM_CLSID").empty() || IsEqualGUID(paneGuid, GUID{}))
-            {
-                return;
-            }
-            const auto paneId = GuidToString(paneGuid);
-
-            // Read a bounded amount. `BuildAgentHookEventJson` caps what goes
-            // on the wire, but that happens *after* the whole of stdin is in
-            // memory and parsed, so an oversized hook payload still costs
-            // memory and parse time first. The ceiling is deliberately far
-            // above the event budget rather than equal to it: payloads larger
-            // than the budget are normal and still produce a useful event
-            // (truncated body, routing fields intact), so capping at the
-            // budget would drop events that work today.
-            constexpr std::streamsize kMaxHookStdinChars = 1024 * 1024;
-            std::string input(static_cast<size_t>(kMaxHookStdinChars) + 1, '\0');
-            std::cin.read(input.data(), static_cast<std::streamsize>(input.size()));
-            const auto readChars = std::cin.gcount();
-            if (readChars > kMaxHookStdinChars)
-            {
-                // Anything this large is a broken or hostile producer, not a
-                // hook. Drop it rather than parse it; the callback still exits
-                // 0 so a fail-closed CLI is unaffected.
-                return;
-            }
-            input.resize(static_cast<size_t>(readChars));
-
-            Json::Value event;
-            if (!wtcli::BuildAgentHookEventJson(
-                    agentHookEventType,
-                    agentHookCliSource,
-                    input,
-                    paneId,
-                    AgentSessionIdFromEnvironment(agentHookCliSource),
-                    event))
-            {
-                return;
-            }
-
-            auto server = ConnectToTerminal(nullptr, nullptr, skipAuthenticate, true, false, TerminalConnectionMode::ExistingOnly);
-            if (!server)
-            {
-                return;
-            }
-
-            if (event["params"]["cli_source"].asString() == "antigravity")
-            {
-                const auto distro = EnvironmentValue(L"WSL_DISTRO_NAME");
-                const auto hookCwd = EnvironmentValue(L"WTA_HOOK_CWD");
-                Json::Value context;
-                const auto hr = CallJson([&](BSTR* json) {
-                    return server->GetPaneContext(paneGuid, true, 0, 0, json);
-                },
-                                         context);
-                if (FAILED(hr))
-                {
-                    LOG_HR(hr);
-                    return;
-                }
-                const auto& shellValue = context["pane"]["shell"];
-                const auto shell = shellValue.isString() ? shellValue.asString() : std::string{};
-                if (shell.starts_with("wsl:"))
-                {
-                    const auto actualDistro = shell.substr(4);
-                    if (!IsRegisteredWslDistro(actualDistro) ||
-                        (!distro.empty() && hookCwd.starts_with('/') && _stricmp(distro.c_str(), actualDistro.c_str()) != 0))
-                    {
-                        return;
-                    }
-                    event["params"]["wsl_distro"] = actualDistro;
-                }
-                else if (!distro.empty() && hookCwd.starts_with('/'))
-                {
-                    if (!shell.empty() || !IsRegisteredWslDistro(distro))
-                    {
-                        return;
-                    }
-                    event["params"]["wsl_distro"] = distro;
-                }
-                wtcli::ApplyAgentHookPaneCwd(
-                    event["params"]["payload"], context["pane"], event["params"].isMember("wsl_distro"));
-            }
-
-            Json::StreamWriterBuilder writer;
-            writer["indentation"] = "";
-            const auto serialized = Json::writeString(writer, event);
-            if (serialized.size() > wtcli::kMaxHookEventChars)
-            {
-                return;
-            }
-            wil::unique_bstr eventJson{ Bstr(serialized) };
-            if (eventJson)
-            {
-                server->SendEvent(eventJson.get());
-            }
-        }
-        catch (...)
-        {
-            // Session tracking must never affect the parent agent CLI.
         }
     });
 

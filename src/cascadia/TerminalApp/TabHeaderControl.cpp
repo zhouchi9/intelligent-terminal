@@ -298,17 +298,9 @@ namespace winrt::TerminalApp::implementation
     Windows::Foundation::Collections::IVector<TerminalApp::HighlightedRun> TabHeaderControl::BuildMetadataHighlightRanges(
         const ::Microsoft::Terminal::RichTab::Provider::Presentation& presentation)
     {
-        if (presentation.agentStatusRanges.empty())
-        {
-            return nullptr;
-        }
-        std::vector<TerminalApp::HighlightedRun> ranges;
-        for (const auto& range : presentation.agentStatusRanges)
-        {
-            THROW_HR_IF(E_INVALIDARG, range.length == 0 || range.start >= presentation.text.size() || range.length > presentation.text.size() - range.start);
-            ranges.push_back({ range.start, range.start + range.length - 1 });
-        }
-        return winrt::single_threaded_vector(std::move(ranges));
+        (void)presentation;
+        // Agent status highlighting was removed with the agent feature; the broker no longer supplies ranges.
+        return nullptr;
     }
 
     Windows::Foundation::Collections::IVector<TerminalApp::TextEllipsisRange> TabHeaderControl::BuildMetadataEllipsisRanges(

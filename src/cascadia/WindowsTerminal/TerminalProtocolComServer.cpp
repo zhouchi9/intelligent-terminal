@@ -6,13 +6,11 @@
 #include "TerminalProtocolComServer.h"
 #include "WindowEmperor.h"
 #include "AppHost.h"
-#include "../TerminalApp/AgentPaneLog.h"
 
 #include <json/json.h>
 #include <til/io.h>
 #include "../inc/TerminalProtocolProxyRegistration.h"
 #include "../TerminalProtocol/ProtocolParsing.h"
-#include "../inc/AgentRegistry.h"
 
 #include <algorithm>
 #include <thread>
@@ -21,15 +19,6 @@
 #include <wrl/module.h>
 #include <wil/resource.h>
 #include <oleauto.h>
-#include <rpc.h>
-#include <rpcasync.h>
-#include <tlhelp32.h>
-#include <softpub.h>
-#include <wintrust.h>
-#include <winver.h>
-
-#pragma comment(lib, "crypt32.lib")
-#pragma comment(lib, "version.lib")
 
 using namespace Microsoft::WRL;
 
@@ -37,148 +26,6 @@ namespace ProtocolParsing = Microsoft::Terminal::Protocol::Parsing;
 
 namespace Protocol = winrt::Microsoft::Terminal::Protocol;
 
-namespace
-{
-    bool _isSignedNativeCopilot(const std::wstring& image)
-    {
-        const auto name = std::wstring_view{ image }.substr(image.find_last_of(L'\\') + 1);
-        if (CompareStringOrdinal(name.data(), static_cast<int>(name.size()), L"copilot.exe", -1, TRUE) != CSTR_EQUAL)
-        {
-            return false;
-        }
-        const auto versionSize = GetFileVersionInfoSizeW(image.c_str(), nullptr);
-        if (!versionSize || versionSize > 64 * 1024)
-        {
-            return false;
-        }
-        std::vector<std::byte> version(versionSize);
-        void* translations{};
-        UINT size{};
-        if (!GetFileVersionInfoW(image.c_str(), 0, versionSize, version.data()) ||
-            !VerQueryValueW(version.data(), L"\\VarFileInfo\\Translation", &translations, &size) ||
-            size < 2 * sizeof(WORD))
-        {
-            return false;
-        }
-        const auto words = static_cast<const WORD*>(translations);
-        wchar_t productKey[64]{};
-        swprintf_s(productKey, L"\\StringFileInfo\\%04x%04x\\ProductName",
-                   static_cast<unsigned>(words[0]), static_cast<unsigned>(words[1]));
-        void* product{};
-        if (!VerQueryValueW(version.data(), productKey, &product, &size) || !size ||
-            std::wstring_view{ static_cast<const wchar_t*>(product), size - 1 } != L"GitHub Copilot CLI")
-        {
-            return false;
-        }
-        WINTRUST_FILE_INFO file{ sizeof(file) };
-        file.pcwszFilePath = image.c_str();
-        WINTRUST_DATA trust{ sizeof(trust) };
-        trust.dwUIChoice = WTD_UI_NONE;
-        trust.dwUnionChoice = WTD_CHOICE_FILE;
-        trust.pFile = &file;
-        trust.dwStateAction = WTD_STATEACTION_VERIFY;
-        trust.dwProvFlags = WTD_CACHE_ONLY_URL_RETRIEVAL;
-        GUID policy = WINTRUST_ACTION_GENERIC_VERIFY_V2;
-        const auto result = WinVerifyTrust(nullptr, &policy, &trust);
-        const auto close = wil::scope_exit([&] {
-            trust.dwStateAction = WTD_STATEACTION_CLOSE;
-            WinVerifyTrust(nullptr, &policy, &trust);
-        });
-        if (result != ERROR_SUCCESS)
-        {
-            return false;
-        }
-        const auto provider = WTHelperProvDataFromStateData(trust.hWVTStateData);
-        const auto signer = provider ? WTHelperGetProvSignerFromChain(provider, 0, FALSE, 0) : nullptr;
-        const auto cert = signer && signer->csCertChain ? signer->pasCertChain[0].pCert : nullptr;
-        wchar_t publisher[64]{};
-        return cert &&
-               CertGetNameStringW(cert, CERT_NAME_ATTR_TYPE, 0, const_cast<char*>(szOID_ORGANIZATION_NAME),
-                                  publisher, ARRAYSIZE(publisher)) > 1 &&
-               std::wstring_view{ publisher } == L"GitHub, Inc.";
-    }
-
-    uint64_t _creationTime(const HANDLE process) noexcept
-    {
-        FILETIME created{}, exited{}, kernel{}, user{};
-        if (!process || !GetProcessTimes(process, &created, &exited, &kernel, &user) ||
-            WaitForSingleObject(process, 0) != WAIT_TIMEOUT)
-        {
-            return 0;
-        }
-        return (uint64_t{ created.dwHighDateTime } << 32) | created.dwLowDateTime;
-    }
-}
-
-std::shared_ptr<TerminalProtocolComServer::NativeHookOrigin> TerminalProtocolComServer::_verifyNativeHookOrigin(const Json::Value& params) noexcept
-    try
-    {
-        const auto& event = params["event"];
-        if (params["cli_source"] != "copilot" ||
-            (event != "agent.session.start" && event != "agent.prompt.submit") ||
-            !params["agent_session_id"].isString() || params["agent_session_id"].asString().empty() ||
-            params.isMember("wsl_distro") || params.isMember("agent_backend"))
-        {
-            return {};
-        }
-        RPC_CALL_ATTRIBUTES_V2_W call{};
-        call.Version = 2;
-        call.Flags = RPC_QUERY_CLIENT_PID;
-        if (RpcServerInqCallAttributesW(nullptr, &call) != RPC_S_OK || !call.ClientPID)
-        {
-            return {};
-        }
-        const auto callerId = static_cast<DWORD>(reinterpret_cast<uintptr_t>(call.ClientPID));
-        constexpr auto processAccess = PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE;
-        const wil::unique_handle caller{ OpenProcess(processAccess, FALSE, callerId) };
-        const auto callerCreated = _creationTime(caller.get());
-        if (!callerCreated)
-        {
-            return {};
-        }
-        const wil::unique_handle snapshot{ CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
-        if (snapshot.get() == INVALID_HANDLE_VALUE)
-        {
-            return {};
-        }
-        const auto parentOf = [&](const DWORD pid, const std::wstring_view imageName = {}) {
-            PROCESSENTRY32W entry{ sizeof(entry) };
-            if (Process32FirstW(snapshot.get(), &entry))
-            {
-                do
-                {
-                    if (entry.th32ProcessID == pid)
-                    {
-                                    return imageName.empty() ||
-                                                   CompareStringOrdinal(imageName.data(), static_cast<int>(imageName.size()), entry.szExeFile, -1, TRUE) == CSTR_EQUAL ?
-                                               entry.th32ParentProcessID : DWORD{};
-                    }
-                } while (Process32NextW(snapshot.get(), &entry));
-            }
-            return DWORD{};
-        };
-        const auto agentId = parentOf(callerId, L"wtcli.exe");
-        const auto rootId = parentOf(agentId);
-        wil::unique_handle agent{ OpenProcess(processAccess, FALSE, agentId) };
-        wil::unique_handle root{ OpenProcess(processAccess, FALSE, rootId) };
-        const auto agentCreated = _creationTime(agent.get());
-        const auto rootCreated = _creationTime(root.get());
-        if (!rootCreated || rootCreated > agentCreated || !agentCreated || agentCreated > callerCreated)
-        {
-            return {};
-        }
-        const auto image = wil::QueryFullProcessImageNameW<std::wstring>(agent.get());
-        if (!_isSignedNativeCopilot(image) ||
-            !_creationTime(caller.get()) || !_creationTime(agent.get()) || !_creationTime(root.get()))
-        {
-            return {};
-        }
-        return std::make_shared<NativeHookOrigin>(NativeHookOrigin{ std::move(root), std::move(agent) });
-}
-catch (...)
-{
-    return {};
-}
 
 // Static state — set once before registration, never mutated.
 WindowEmperor* TerminalProtocolComServer::s_emperor = nullptr;
@@ -462,8 +309,6 @@ static Json::Value _toJson(const Protocol::PaneInfo& p)
     v["title"] = winrt::to_string(p.Title);
     v["profile"] = winrt::to_string(p.Profile);
     v["is_active"] = static_cast<bool>(p.IsActive);
-    v["is_agent_pane"] = static_cast<bool>(p.IsAgentPane);
-    v["native_agent_provider_id"] = winrt::to_string(p.NativeAgentProviderId);
     v["pid"] = static_cast<Json::UInt>(p.Pid);
     v["size"]["rows"] = p.Rows;
     v["size"]["columns"] = p.Columns;
@@ -748,10 +593,6 @@ try
         "get_settings",
         "create_tab",
         "split_pane",
-        "create_agent_cli_tab",
-        "create_native_profile_resume_tab",
-        "create_wsl_cli_resume_tab_v1",
-        "split_agent_cli_pane",
         "close_pane",
         "send_input",
         "focus_pane",
@@ -796,10 +637,6 @@ try
         entry["id"] = "{" + _guidStr(profile.Id) + "}";
         entry["name"] = winrt::to_string(profile.Name);
         entry["is_default"] = profile.IsDefault;
-        if (!profile.AgentId.empty())
-        {
-            entry["agent_id"] = winrt::to_string(profile.AgentId);
-        }
         profiles.append(std::move(entry));
     }
     *json = _bstrFromJson(profiles);
@@ -961,22 +798,7 @@ try
 {
     RETURN_HR_IF_NULL(E_POINTER, json);
     *json = nullptr;
-    const auto fail = [&](const char* reason, HRESULT hr = E_FAIL, AppHost* host = nullptr) noexcept {
-        try
-        {
-            const auto logic = host ? host->Logic() : nullptr;
-            winrt::TerminalApp::implementation::_agentPaneLog(fmt::format(
-                "pane_context_com_failed reason={} server_pid={} window_id={} explicit_source={} source_session={} hr=0x{:08X}",
-                reason,
-                GetCurrentProcessId(),
-                logic ? logic.WindowProperties().WindowId() : 0,
-                hasExplicitSource != 0,
-                winrt::to_string(winrt::to_hstring(winrt::guid{ sourceSessionId })),
-                static_cast<uint32_t>(hr)));
-        }
-        catch (...)
-        {
-        }
+    const auto fail = [&](const char* /*reason*/, HRESULT hr = E_FAIL, AppHost* /*host*/ = nullptr) noexcept {
         return hr;
     };
     if (!s_emperor)
@@ -1124,80 +946,12 @@ STDMETHODIMP TerminalProtocolComServer::CreateTab(unsigned __int64 windowId,
                                                   boolean background,
                                                   BSTR* json)
 {
-    return _CreateTab(windowId, profile, commandline, title, startingDirectory, suppressAppTitle, background, {}, json);
+    return _CreateTab(windowId, profile, commandline, title, startingDirectory, suppressAppTitle, background, json);
 }
 
-static winrt::hstring _CanonicalNativeAgentProviderId(const winrt::hstring& provider)
-{
-    namespace Registry = ::Microsoft::Terminal::Settings::Model::AgentRegistry;
-    namespace Policy = ::Microsoft::Terminal::Settings::Model::AgentPolicy;
-    Policy::Reload();
-    const auto id = Registry::CanonicalNativeAgentProviderId(std::wstring_view{ provider });
-    THROW_HR_IF(E_INVALIDARG, id.empty());
-    THROW_HR_IF(E_ACCESSDENIED, !Registry::IsNativeAgentProviderAllowed(id, *Policy::_GetSnapshot()));
-    return winrt::hstring{ id };
-}
-
-STDMETHODIMP TerminalProtocolComServer::CreateAgentCliTab(unsigned __int64 windowId, BSTR profile, BSTR commandline, BSTR title, BSTR startingDirectory, boolean suppressAppTitle, boolean background, BSTR providerId, BSTR* json)
+HRESULT TerminalProtocolComServer::_CreateTab(unsigned __int64 windowId, BSTR profile, BSTR commandline, BSTR title, BSTR startingDirectory, boolean suppressAppTitle, boolean background, BSTR* json)
 try
 {
-    return _CreateTab(windowId, profile, commandline, title, startingDirectory, suppressAppTitle, background, _CanonicalNativeAgentProviderId(_hstr(providerId)), json);
-}
-CATCH_RETURN()
-
-STDMETHODIMP TerminalProtocolComServer::CreateNativeProfileResumeTab(unsigned __int64 windowId, BSTR eventJson, BSTR* json)
-try
-{
-    RETURN_HR_IF_NULL(E_POINTER, json);
-    *json = nullptr;
-    const auto requestText = _hstr(eventJson);
-    Json::Value request;
-    const auto isWslResume = ProtocolParsing::ParseJson(winrt::to_string(requestText), request) &&
-                             request.isObject() && request["params"].isObject() &&
-                             request["params"]["resume_target"] == "wsl_cli_v1";
-    const auto rejectBeforeDispatch = [&]() {
-        Json::Value receipt;
-        receipt["request_id"] = request["params"]["request_id"];
-        receipt["success"] = false;
-        receipt["error"] = "The target Terminal window no longer exists.";
-        *json = _bstrFromJson(receipt);
-        return *json ? S_OK : E_OUTOFMEMORY;
-    };
-    if (isWslResume && !s_emperor)
-    {
-        return rejectBeforeDispatch();
-    }
-    RETURN_HR_IF(E_NOT_VALID_STATE, !s_emperor);
-    RETURN_HR_IF(E_INVALIDARG, windowId == 0);
-    for (const auto& host : s_emperor->GetWindows())
-    {
-        const auto logic = host->Logic();
-        if (logic && logic.WindowProperties().WindowId() == windowId)
-        {
-            const auto page = _getPage(host.get());
-            if (isWslResume && !page)
-            {
-                return rejectBeforeDispatch();
-            }
-            RETURN_HR_IF(E_FAIL, !page);
-            const auto receipt = page.CreateNativeProfileResumeTab(requestText).get();
-            *json = SysAllocStringLen(receipt.c_str(), receipt.size());
-            RETURN_HR_IF_NULL(E_OUTOFMEMORY, *json);
-            return S_OK;
-        }
-    }
-    if (isWslResume)
-    {
-        return rejectBeforeDispatch();
-    }
-    return HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
-}
-CATCH_RETURN()
-
-HRESULT TerminalProtocolComServer::_CreateTab(unsigned __int64 windowId, BSTR profile, BSTR commandline, BSTR title, BSTR startingDirectory, boolean suppressAppTitle, boolean background, const winrt::hstring& nativeAgentProviderId, BSTR* json)
-try
-{
-    UNREFERENCED_PARAMETER(nativeAgentProviderId);
     RETURN_HR_IF_NULL(E_POINTER, json);
     *json = nullptr;
     RETURN_HR_IF(E_NOT_VALID_STATE, !s_emperor);
@@ -1265,20 +1019,12 @@ STDMETHODIMP TerminalProtocolComServer::SplitPane(GUID sessionId,
                                                   boolean background,
                                                   BSTR* json)
 {
-    return _SplitPane(sessionId, direction, size, profile, commandline, background, {}, json);
+    return _SplitPane(sessionId, direction, size, profile, commandline, background, json);
 }
 
-STDMETHODIMP TerminalProtocolComServer::SplitAgentCliPane(GUID sessionId, BSTR direction, float size, BSTR profile, BSTR commandline, boolean background, BSTR providerId, BSTR* json)
+HRESULT TerminalProtocolComServer::_SplitPane(GUID sessionId, BSTR direction, float size, BSTR profile, BSTR commandline, boolean background, BSTR* json)
 try
 {
-    return _SplitPane(sessionId, direction, size, profile, commandline, background, _CanonicalNativeAgentProviderId(_hstr(providerId)), json);
-}
-CATCH_RETURN()
-
-HRESULT TerminalProtocolComServer::_SplitPane(GUID sessionId, BSTR direction, float size, BSTR profile, BSTR commandline, boolean background, const winrt::hstring& nativeAgentProviderId, BSTR* json)
-try
-{
-    UNREFERENCED_PARAMETER(nativeAgentProviderId);
     RETURN_HR_IF_NULL(E_POINTER, json);
     *json = nullptr;
     RETURN_HR_IF(E_NOT_VALID_STATE, !s_emperor);
@@ -1510,62 +1256,8 @@ try
 
     switch (route)
     {
-    case ProtocolParsing::SendEventRoute::AutofixState:
-        _dispatchAutofixStateToPage(eventH);
-        return S_OK;
-    case ProtocolParsing::SendEventRoute::AgentStatus:
-        _dispatchAgentStatusToPage(eventH);
-        return S_OK;
-    case ProtocolParsing::SendEventRoute::AgentAvailability:
-    case ProtocolParsing::SendEventRoute::AgentInstallation:
-        _dispatchAgentAvailabilityToPage(eventH);
-        if (route == ProtocolParsing::SendEventRoute::AgentInstallation)
-        {
-            s_NotifyEventToComClients(jsonStr);
-        }
-        return S_OK;
-    case ProtocolParsing::SendEventRoute::AgentSwitch:
-        _dispatchAgentSwitchToPage(eventH);
-        return S_OK;
-    case ProtocolParsing::SendEventRoute::CloseAgentPane:
-        // User pressed Ctrl+C twice in the wta TUI. Marshal to the UI
-        // thread; the page-side handler resolves the tab via `tab_id`
-        // and tears down that tab's agent pane.
-        _dispatchCloseAgentPaneToPage(eventH);
-        return S_OK;
     case ProtocolParsing::SendEventRoute::DefaultPaste:
         _dispatchDefaultPasteToPage(eventH);
-        return S_OK;
-    case ProtocolParsing::SendEventRoute::AgentContextMenu:
-        _dispatchAgentContextMenuToPage(eventH);
-        return S_OK;
-    case ProtocolParsing::SendEventRoute::AgentState:
-        // Per-tab agent-pane UI snapshot from wta. Page-side handler
-        // routes by `tab_id` to the matching AgentPaneContent (creating
-        // or tearing down the pane on that tab as needed).
-        _dispatchAgentStateChangedToPage(eventH);
-        return S_OK;
-    case ProtocolParsing::SendEventRoute::ResumeInNewAgentTab:
-        // Session view's Shift+Enter handler in the wta TUI. WT creates
-        // a new tab and asks wta to open an agent pane in it.
-        _dispatchResumeInNewAgentTabToPage(eventH);
-        return S_OK;
-    case ProtocolParsing::SendEventRoute::PaneAgentSession:
-        _dispatchPaneAgentSessionToPage(eventH);
-        return S_OK;
-    case ProtocolParsing::SendEventRoute::AgentChipTarget:
-        // Helper override for which pane gets the "Agent" chip; null
-        // pane_session_id reverts the tab to source-flag-driven chip.
-        _dispatchAgentChipTargetToPage(eventH);
-        return S_OK;
-    case ProtocolParsing::SendEventRoute::RestartAgentStack:
-        // `/restart` from any agent pane TUI. Page-side handler tears
-        // down every agent pane in its window and force-restarts the
-        // wta-master process via SharedWta.
-        _dispatchRestartAgentStackToPage(eventH);
-        return S_OK;
-    case ProtocolParsing::SendEventRoute::AgentSessionsRetired:
-        _dispatchAgentSessionsRetiredToPage(eventH);
         return S_OK;
     case ProtocolParsing::SendEventRoute::SessionRegistryChanged:
         _dispatchSessionRegistryChangedToPage(eventH);
@@ -1575,33 +1267,7 @@ try
         Json::StreamWriterBuilder wb;
         wb["indentation"] = "";
         const auto normalized = Json::writeString(wb, evt);
-        // Hooks publish agent lifecycle events through the broadcast route.
-        // Mirror those events into TerminalPage so a persisted layout records
-        // the same pane/session binding as WTA's registry.
-        const auto& params = evt["params"];
-        const auto origin = evt["method"] == "agent_event" && params.isObject() ? _verifyNativeHookOrigin(params) : nullptr;
-        GUID paneId{};
-        bool hasPane = false;
-        if (origin && params["pane_id"].isString())
-        {
-            std::wstring pane = winrt::to_hstring(params["pane_id"].asString()).c_str();
-            if (pane.size() == 36)
-            {
-                pane = L"{" + pane + L"}";
-            }
-            hasPane = SUCCEEDED(CLSIDFromString(pane.c_str(), &paneId));
-        }
-        if (hasPane)
-        {
-            // The registry needs the hook association before a qualified Reset.
-            s_NotifyEventToComClients(normalized);
-            _dispatchPaneAgentSessionToPage(winrt::to_hstring(normalized), winrt::guid{ paneId }, origin);
-        }
-        else
-        {
-            _dispatchPaneAgentSessionToPage(winrt::to_hstring(normalized));
-            s_NotifyEventToComClients(normalized);
-        }
+        s_NotifyEventToComClients(normalized);
         return S_OK;
     }
     default:
@@ -1610,311 +1276,10 @@ try
 }
 CATCH_RETURN()
 
-void TerminalProtocolComServer::_dispatchAutofixStateToPage(const winrt::hstring& eventJson)
+void TerminalProtocolComServer::_dispatchDefaultPasteToPage(const winrt::hstring& /*eventJson*/)
 {
-    if (!s_emperor)
-    {
-        return;
-    }
-    // Find any window's TerminalPage and dispatch to its UI thread. The
-    // bottom bar state is per-window; for v1 we fan out to every window so
-    // whichever is focused shows the update.
-    for (const auto& page : s_emperor->GetProtocolPages())
-    {
-        if (!page)
-        {
-            continue;
-        }
-        const auto dispatcher = page.Dispatcher();
-        if (!dispatcher)
-        {
-            continue;
-        }
-        // SendEvent runs on an arbitrary COM MTA thread; XAML requires the
-        // UI thread. Capture by value so the lambda owns the hstring/page.
-        dispatcher.RunAsync(
-            winrt::Windows::UI::Core::CoreDispatcherPriority::Normal,
-            [page, eventJson]() {
-                try
-                {
-                    page.OnAutofixStateChanged(eventJson);
-                }
-                catch (...)
-                {
-                    // Swallow: page may have been torn down during dispatch.
-                }
-            });
-    }
-}
-
-void TerminalProtocolComServer::_dispatchAgentStatusToPage(const winrt::hstring& eventJson)
-{
-    if (!s_emperor)
-    {
-        return;
-    }
-
-    // Same fan-out shape as autofix: every window gets the event so its
-    // AgentPaneContent (if any) can update. Per-window owns its own agent leaf.
-    for (const auto& page : s_emperor->GetProtocolPages())
-    {
-        if (!page)
-        {
-            continue;
-        }
-        const auto dispatcher = page.Dispatcher();
-        if (!dispatcher)
-        {
-            continue;
-        }
-        dispatcher.RunAsync(
-            winrt::Windows::UI::Core::CoreDispatcherPriority::Normal,
-            [page, eventJson]() {
-                try
-                {
-                    page.OnAgentStatusChanged(eventJson);
-                }
-                catch (...)
-                {
-                    // Swallow: page may have been torn down during dispatch.
-                }
-            });
-    }
-}
-
-void TerminalProtocolComServer::_dispatchAgentAvailabilityToPage(const winrt::hstring& eventJson)
-{
-    if (!s_emperor)
-    {
-        return;
-    }
-
-    for (const auto& page : s_emperor->GetProtocolPages())
-    {
-        if (!page)
-        {
-            continue;
-        }
-        const auto dispatcher = page.Dispatcher();
-        if (!dispatcher)
-        {
-            continue;
-        }
-        dispatcher.RunAsync(
-            winrt::Windows::UI::Core::CoreDispatcherPriority::Normal,
-            [page, eventJson]() {
-                try
-                {
-                    page.OnAgentAvailabilityChanged(eventJson);
-                }
-                catch (...)
-                {
-                }
-            });
-    }
-}
-
-void TerminalProtocolComServer::_dispatchAgentSwitchToPage(const winrt::hstring& eventJson)
-{
-    if (!s_emperor)
-    {
-        return;
-    }
-    for (const auto& page : s_emperor->GetProtocolPages())
-    {
-        if (!page)
-        {
-            continue;
-        }
-        const auto dispatcher = page.Dispatcher();
-        if (!dispatcher)
-        {
-            continue;
-        }
-        dispatcher.RunAsync(
-            winrt::Windows::UI::Core::CoreDispatcherPriority::Normal,
-            [page, eventJson]() {
-                try
-                {
-                    page.OnAgentSwitchRequested(eventJson);
-                }
-                catch (...)
-                {
-                    // Page may have been torn down during dispatch.
-                }
-            });
-    }
-}
-
-void TerminalProtocolComServer::_dispatchCloseAgentPaneToPage(const winrt::hstring& eventJson)
-{
-    if (!s_emperor)
-    {
-        return;
-    }
-    // Fan out to every window; the wta-master process is shared across all
-    // windows, and the page-side handler resolves the right tab via tab_id.
-    // Pages without a matching tab no-op the call (see OnCloseAgentPaneRequested).
-    for (const auto& page : s_emperor->GetProtocolPages())
-    {
-        if (!page)
-        {
-            continue;
-        }
-        const auto dispatcher = page.Dispatcher();
-        if (!dispatcher)
-        {
-            continue;
-        }
-        dispatcher.RunAsync(
-            winrt::Windows::UI::Core::CoreDispatcherPriority::Normal,
-            [page, eventJson]() {
-                try
-                {
-                    page.OnCloseAgentPaneRequested(eventJson);
-                }
-                catch (...)
-                {
-                    // Swallow: page may have been torn down during dispatch.
-                }
-            });
-    }
-}
-
-void TerminalProtocolComServer::_dispatchAgentContextMenuToPage(const winrt::hstring& eventJson)
-{
-    if (!s_emperor)
-    {
-        return;
-    }
-    for (const auto& host : s_emperor->GetWindows())
-    {
-        const auto page = _getPage(host.get());
-        if (page && page.Dispatcher())
-        {
-            page.Dispatcher().RunAsync(
-                winrt::Windows::UI::Core::CoreDispatcherPriority::Normal,
-                [page, eventJson]() {
-                    try
-                    {
-                        page.OnAgentContextMenuRequested(eventJson);
-                    }
-                    CATCH_LOG()
-                });
-        }
-    }
-}
-
-void TerminalProtocolComServer::_dispatchDefaultPasteToPage(const winrt::hstring& eventJson)
-{
-    if (!s_emperor)
-    {
-        return;
-    }
-    for (const auto& host : s_emperor->GetWindows())
-    {
-        auto page = _getPage(host.get());
-        if (!page)
-        {
-            continue;
-        }
-        const auto dispatcher = page.Dispatcher();
-        if (!dispatcher)
-        {
-            continue;
-        }
-        dispatcher.RunAsync(
-            winrt::Windows::UI::Core::CoreDispatcherPriority::Normal,
-            [page, eventJson]() {
-                try
-                {
-                    page.OnDefaultPasteRequested(eventJson);
-                }
-                catch (...)
-                {
-                }
-            });
-    }
-}
-
-void TerminalProtocolComServer::_dispatchRestartAgentStackToPage(const winrt::hstring& eventJson)
-{
-    if (!s_emperor)
-    {
-        return;
-    }
-    Json::Value event;
-    if (!ProtocolParsing::ParseJson(winrt::to_string(eventJson), event))
-    {
-        return;
-    }
-    static std::atomic<uint64_t> nextRequestId{ 0 };
-    const auto requestId =
-        std::to_string(GetCurrentProcessId()) + "-restart-" +
-        std::to_string(++nextRequestId);
-    ProtocolParsing::EnsureRequestId(event, requestId);
-    Json::StreamWriterBuilder writer;
-    writer["indentation"] = "";
-    const auto stampedEvent = winrt::to_hstring(Json::writeString(writer, event));
-
-    // Stamp once before fan-out so every page joins the same retirement
-    // operation, even when one window handles the dispatch much later.
-    for (const auto& host : s_emperor->GetWindows())
-    {
-        auto page = _getPage(host.get());
-        if (!page)
-        {
-            continue;
-        }
-        const auto dispatcher = page.Dispatcher();
-        if (!dispatcher)
-        {
-            continue;
-        }
-        dispatcher.RunAsync(
-            winrt::Windows::UI::Core::CoreDispatcherPriority::Normal,
-            [page, stampedEvent]() {
-                try
-                {
-                    page.OnRestartAgentStackRequested(stampedEvent);
-                }
-                catch (...)
-                {
-                    // Swallow: page may have been torn down during dispatch.
-                }
-            });
-    }
-}
-
-void TerminalProtocolComServer::_dispatchAgentSessionsRetiredToPage(const winrt::hstring& eventJson)
-{
-    if (!s_emperor)
-    {
-        return;
-    }
-    for (const auto& page : s_emperor->GetProtocolPages())
-    {
-        if (!page)
-        {
-            continue;
-        }
-        const auto dispatcher = page.Dispatcher();
-        if (!dispatcher)
-        {
-            continue;
-        }
-        dispatcher.RunAsync(
-            winrt::Windows::UI::Core::CoreDispatcherPriority::Normal,
-            [page, eventJson]() {
-                try
-                {
-                    page.OnAgentSessionsRetired(eventJson);
-                }
-                catch (...)
-                {
-                }
-            });
-    }
+    // Default-paste routing was removed together with the agent pane;
+    // the event is acknowledged and dropped.
 }
 
 void TerminalProtocolComServer::_dispatchSessionRegistryChangedToPage(const winrt::hstring& eventJson)
@@ -1949,177 +1314,3 @@ void TerminalProtocolComServer::_dispatchSessionRegistryChangedToPage(const winr
     }
 }
 
-void TerminalProtocolComServer::_dispatchAgentStateChangedToPage(const winrt::hstring& eventJson)
-{
-    if (!s_emperor)
-    {
-        return;
-    }
-    // Same fan-out shape as the other dispatchers: the agent pane lives in
-    // exactly one window, but we don't know which from here, and pages with
-    // no agent pane no-op the call (see OnAgentStateChanged).
-    for (const auto& page : s_emperor->GetProtocolPages())
-    {
-        if (!page)
-        {
-            continue;
-        }
-        const auto dispatcher = page.Dispatcher();
-        if (!dispatcher)
-        {
-            continue;
-        }
-        dispatcher.RunAsync(
-            winrt::Windows::UI::Core::CoreDispatcherPriority::Normal,
-            [page, eventJson]() {
-                try
-                {
-                    page.OnAgentStateChanged(eventJson);
-                }
-                catch (...)
-                {
-                    // Swallow: page may have been torn down during dispatch.
-                }
-            });
-    }
-}
-
-void TerminalProtocolComServer::_dispatchResumeInNewAgentTabToPage(const winrt::hstring& eventJson)
-{
-    if (!s_emperor)
-    {
-        return;
-    }
-
-    Json::Value event;
-    if (!ProtocolParsing::ParseJson(winrt::to_string(eventJson), event))
-    {
-        return;
-    }
-    const auto& params = event["params"];
-    if (!params.isObject() || !params["window_id"].isString())
-    {
-        return;
-    }
-
-    uint64_t windowId = 0;
-    try
-    {
-        windowId = std::stoull(params["window_id"].asString());
-    }
-    catch (...)
-    {
-        return;
-    }
-    if (windowId == 0)
-    {
-        return;
-    }
-
-    for (const auto& host : s_emperor->GetWindows())
-    {
-        const auto logic = host->Logic();
-        if (!logic || logic.WindowProperties().WindowId() != windowId)
-        {
-            continue;
-        }
-        auto page = _getPage(host.get());
-        if (!page)
-        {
-            return;
-        }
-        const auto dispatcher = page.Dispatcher();
-        if (!dispatcher)
-        {
-            return;
-        }
-        dispatcher.RunAsync(
-            winrt::Windows::UI::Core::CoreDispatcherPriority::Normal,
-            [page, eventJson]() {
-                try
-                {
-                    page.OnResumeInNewAgentTabRequested(eventJson);
-                }
-                catch (...)
-                {
-                    // Swallow: page may have been torn down during dispatch.
-                }
-            });
-        return;
-    }
-}
-
-void TerminalProtocolComServer::_dispatchPaneAgentSessionToPage(const winrt::hstring& eventJson, const winrt::guid paneId, const std::shared_ptr<NativeHookOrigin>& origin)
-{
-    if (!s_emperor)
-    {
-        return;
-    }
-    s_emperor->TrackPaneAgentSession(eventJson);
-    for (const auto& page : s_emperor->GetProtocolPages())
-    {
-        if (!page)
-        {
-            continue;
-        }
-        const auto dispatcher = page.Dispatcher();
-        if (!dispatcher)
-        {
-            continue;
-        }
-        dispatcher.RunAsync(
-            winrt::Windows::UI::Core::CoreDispatcherPriority::Normal,
-            [page, eventJson, paneId, origin]() {
-                try
-                {
-                    if (origin && WaitForSingleObject(origin->agent.get(), 0) == WAIT_TIMEOUT)
-                    {
-                        page.OnVerifiedNativeHook(eventJson, paneId, reinterpret_cast<uint64_t>(origin->root.get()));
-                    }
-                    else
-                    {
-                        page.OnPaneAgentSessionChanged(eventJson);
-                    }
-                }
-                catch (...)
-                {
-                    // Page may have been torn down during dispatch.
-                }
-            });
-    }
-}
-
-void TerminalProtocolComServer::_dispatchAgentChipTargetToPage(const winrt::hstring& eventJson)
-{
-    if (!s_emperor)
-    {
-        return;
-    }
-    // Tab StableIds are unique across windows; fan out to every window's
-    // page and let _FindTabByStableId pick the right one (pages without
-    // a matching tab no-op the call). Same shape as the other dispatchers.
-    for (const auto& page : s_emperor->GetProtocolPages())
-    {
-        if (!page)
-        {
-            continue;
-        }
-        const auto dispatcher = page.Dispatcher();
-        if (!dispatcher)
-        {
-            continue;
-        }
-        dispatcher.RunAsync(
-            winrt::Windows::UI::Core::CoreDispatcherPriority::Normal,
-            [page, eventJson]() {
-                try
-                {
-                    page.OnAgentChipTargetChanged(eventJson);
-                }
-                catch (...)
-                {
-                    // Swallow: page may have been torn down during dispatch.
-                }
-            });
-    }
-}

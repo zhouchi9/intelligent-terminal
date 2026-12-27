@@ -47,8 +47,6 @@ namespace Microsoft::Terminal::RichTab::Provider
         std::wstring text;
         std::wstring tooltip;
         std::wstring accessibilityText;
-        std::vector<TextRange> agentStatusRanges;
-        std::string agentStatus;
         std::vector<FieldRange> fieldRanges;
 
         bool operator==(const Presentation&) const = default;
@@ -94,10 +92,6 @@ namespace Microsoft::Terminal::RichTab::Provider
         void UpdateFirstPartyFields(
             AttachmentId attachment,
             std::unordered_map<std::string, std::string> fields);
-        void UpdateAgentWorkingDirectory(
-            AttachmentId attachment,
-            bool agentActive,
-            std::optional<std::string> workingDirectory);
         void TraceCwd(
             std::string_view sessionId,
             AttachmentId attachment,
@@ -126,10 +120,6 @@ namespace Microsoft::Terminal::RichTab::Provider
             const std::unordered_map<std::string, Snapshot>& snapshots,
             const VisibleFieldMap& visibleFields = {},
             const FieldDisplayNameMap& fieldDisplayNames = {});
-        static std::optional<Presentation> OverlayAgentStatus(
-            const std::optional<Presentation>& presentation,
-            std::wstring_view text,
-            std::string_view status);
 
     private:
         friend class ::TerminalAppUnitTests::RichTabProviderTests;
@@ -152,9 +142,6 @@ namespace Microsoft::Terminal::RichTab::Provider
         struct SessionState
         {
             SessionContext context;
-            bool agentActive{ false };
-            std::optional<std::string> agentWorkingDirectory;
-            std::unordered_map<AttachmentId, std::optional<std::string>> activeAgentWorkingDirectories;
             uint64_t sessionIncarnation{ 0 };
             uint64_t contextRevision{ 0 };
             uint64_t updateSequence{ 0 };
@@ -202,7 +189,6 @@ namespace Microsoft::Terminal::RichTab::Provider
         void _Enqueue(std::function<void()> work);
         void _PruneDetachedSessionsLocked();
         void _InvalidateGitStatusWorkingDirectoryLocked(SessionState& session);
-        bool _RecomputeAgentWorkingDirectoryLocked(SessionState& session);
 
         mutable std::mutex _mutex;
         std::mutex _executorMutex;

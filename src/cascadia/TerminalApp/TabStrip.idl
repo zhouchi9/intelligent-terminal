@@ -37,7 +37,7 @@ namespace TerminalApp
     enum TabStripFilterMode
     {
         AllTabs = 0,
-        AgentsOnly = 1,
+        // AgentsOnly = 1 removed with the agent feature; slot left so persisted values keep their meaning.
     };
 
     [default_interface] runtimeclass SidebarFiltersViewModel : Windows.UI.Xaml.Data.INotifyPropertyChanged
@@ -59,14 +59,12 @@ namespace TerminalApp
         String Cwd;
         String PaneSessionId;
         String AgentId;
-        String ProviderDisplayName;
         String AgentSource;
         String WslDistro;
         String SessionUniverse;
         String Status;
         String SearchQuery;
         Boolean IsLive;
-        Boolean IsAgentPane;
         Boolean IsHistorical;
         String StatusText;
         Windows.UI.Xaml.Style StatusTextStyle;
@@ -247,7 +245,6 @@ namespace TerminalApp
         Boolean HistoryActivating;
         Boolean RichTabRepositoryVisible;
         Boolean RichTabBranchVisible;
-        Boolean RichTabAgentStatusVisible;
         Boolean RichTabChangesVisible;
         Boolean RichTabWorkingDirectoryVisible;
         event Windows.Foundation.TypedEventHandler<TabStrip, Object> VisibleFieldsChanged;

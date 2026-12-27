@@ -55,7 +55,6 @@
 
 #include "../inc/ShellIntegration.h"
 #include "../inc/ShellIntegrationProfileGate.h"
-#include "AgentPaneLog.h"
 
 #include <winrt/Microsoft.Terminal.Settings.Model.h>
 
@@ -63,7 +62,6 @@ namespace winrt::TerminalApp::implementation::ShellIntegrationSweep
 {
     namespace SI = ::Microsoft::Terminal::ShellIntegration;
     using CascadiaSettings = ::winrt::Microsoft::Terminal::Settings::Model::CascadiaSettings;
-    using GlobalAppSettings = ::winrt::Microsoft::Terminal::Settings::Model::GlobalAppSettings;
     using Profile = ::winrt::Microsoft::Terminal::Settings::Model::Profile;
 
     // Bitset of "user has at least one profile for this shell".
@@ -205,13 +203,19 @@ namespace winrt::TerminalApp::implementation::ShellIntegrationSweep
         std::vector<std::pair<std::wstring, SI::InstallResult>> wsl;
     };
 
+    inline void _sweepLog(const std::string& msg) noexcept
+    {
+        // Agent-pane file logging was removed with the agent feature; sweep
+        // diagnostics go to the debugger channel only.
+        OutputDebugStringA((msg + "\n").c_str());
+    }
+
     inline void LogWslInstallDiagnostic(std::wstring_view commandline, std::string_view event) noexcept
     try
     {
-        _agentPaneLog("[ShellIntegration][debug][WSL] install event=" + std::string{ event } +
-                      " pid=" + std::to_string(GetCurrentProcessId()) +
-                      " commandline=" + winrt::to_string(winrt::hstring{ commandline }),
-                      AgentPaneLogLevel::Debug);
+        _sweepLog("[ShellIntegration][debug][WSL] install event=" + std::string{ event } +
+                  " pid=" + std::to_string(GetCurrentProcessId()) +
+                  " commandline=" + winrt::to_string(winrt::hstring{ commandline }));
     }
     CATCH_LOG()
 
@@ -256,13 +260,13 @@ namespace winrt::TerminalApp::implementation::ShellIntegrationSweep
         const auto probeExecutionPolicyBlocked = [powerShellPolicyCheck](SI::Target t, const char* label) {
             if (powerShellPolicyCheck == PowerShellPolicyCheck::AlreadyVerified)
             {
-                _agentPaneLog(std::string{ "[FRE] EP check " } + label + " reused verified remediation result");
+                _sweepLog(std::string{ "[FRE] EP check " } + label + " reused verified remediation result");
                 return false;
             }
             std::wstring policy;
             bool timedOut = false;
             const bool blocked = SI::ExecutionPolicyBlocksShellIntegration(t, &policy, &timedOut);
-            _agentPaneLog(std::string{ "[FRE] EP probe " } + label +
+            _sweepLog(std::string{ "[FRE] EP probe " } + label +
                           " policy='" + winrt::to_string(winrt::hstring{ policy }) + "'" +
                           " timedOut=" + (timedOut ? "1" : "0") +
                           " -> " + (blocked ? "BLOCKED" : "not-blocked"));
@@ -356,21 +360,20 @@ namespace winrt::TerminalApp::implementation::ShellIntegrationSweep
         const auto result = install(std::wstring_view{ actualCommandline });
         if (result && !result->success)
         {
-            _agentPaneLog("[ShellIntegration] WSL new-tab install FAILED for " +
+            _sweepLog("[ShellIntegration] WSL new-tab install FAILED for " +
                           winrt::to_string(actualCommandline) +
                           (result->errorMessage.empty() ? std::string{} : " error=" + winrt::to_string(winrt::hstring{ result->errorMessage })));
         }
     }
 
     template<typename TerminalContent, typename PaneType, typename OwnerLifetime>
-    inline void QueueNewTabWslInstallWork(const GlobalAppSettings& globals,
-                                          const std::shared_ptr<PaneType>& pane,
+    inline void QueueNewTabWslInstallWork(const std::shared_ptr<PaneType>& pane,
                                           OwnerLifetime ownerLifetime,
                                           std::atomic<bool>& desiredEnabledState,
                                           std::mutex& reconcileMutex) noexcept
     try
     {
-        if (!pane || !globals.HasAutoErrorDetectionEnabled() || !globals.EffectiveAutoErrorDetectionEnabled())
+        if (!pane)
         {
             return;
         }

@@ -16,10 +16,6 @@ namespace TerminalApp
 
         Microsoft.Terminal.Control.ControlInteractivity TryLookupCore(UInt64 id);
         void Detach(Microsoft.Terminal.Control.TermControl control);
-
-        void OnPaneAgentSessionChanged(String eventJson);
-        String AgentSessionEvent(UInt64 contentId);
-
         void KeepTab(TerminalPage owner, Tab tab);
         Boolean HasKeptSessions();
         Boolean IsKeptContent(UInt64 contentId);
@@ -191,71 +187,9 @@ namespace TerminalApp
         // Inbound event from WTA carrying {method:"autofix_state",params:{state,pane_id,...}}
         // Called by the COM server on the UI thread after receiving a SendEvent from WTA.
         void OnAutofixStateChanged(String eventJson);
-
-        // Inbound event from WTA carrying {method:"agent_status",params:{name,version,model,state}}.
-        // Called by the COM server on the UI thread; the page forwards the values
-        // to the AgentPaneContent so the XAML agent bar can refresh.
-        void OnAgentStatusChanged(String eventJson);
-        void OnAgentAvailabilityChanged(String eventJson);
-
-        // Inbound event from `/agent` carrying
-        // {method:"switch_agent",params:{window_id,tab_id,agent_id}}.
-        // Applies a runtime override and rebinds the target tab's helper when
-        // the execution source is unchanged.
-        void OnAgentSwitchRequested(String eventJson);
-
-        // Inbound event from WTA carrying {method:"close_agent_pane",params:{...}}.
-        // Emitted when the user presses Ctrl+C twice in the agent pane TUI.
-        // The page tears down the shared agent pane; wta dies with its ConPty.
-        void OnCloseAgentPaneRequested(String eventJson);
-
         // Inbound event from WTA carrying
         // {method:"request_default_paste",params:{window_id,tab_id,pane_id}}.
         // Routes WTA's no-selection right-click through the existing host paste action.
-        void OnDefaultPasteRequested(String eventJson);
-
-        // Inbound event from WTA carrying
-        // {method:"agent_state_changed",params:{tab_id,view,pane_open}}.
-        // Per-tab agent-pane UI snapshot — the page-side handler routes by
-        // `tab_id` to the matching AgentPaneContent (creating or tearing
-        // down the pane on that tab as needed).
-        void OnAgentStateChanged(String eventJson);
-
-        // Inbound event from WTA carrying
-        // {method:"resume_in_new_agent_tab",
-        //  params:{window_id,session_id,cwd,agent_id,agent_model,
-        //          agent_source,wsl_distro}}.
-        // Emitted by the session view's Enter handler. The page reserves
-        // the exact provider before creating a tab, then starts its agent
-        // pane with a bundled ACP `session/load`.
-        void OnResumeInNewAgentTabRequested(String eventJson);
-
-        // Inbound event from a hookless WTA delegate carrying
-        // {method:"pane_agent_session_changed",
-        //  params:{pane_id,agent_session_id,resume_commandline}}.
-        // Records the known pane/agent binding so a persisted layout can
-        // resume the agent CLI even when no agent hook is installed.
-        void OnPaneAgentSessionChanged(String eventJson);
-
-        // Inbound event from WTA carrying
-        // {method:"set_agent_chip_target",params:{tab_id, pane_session_id?}}.
-        // Helper override for which pane in the tab gets the blue "Agent"
-        // chip. A missing or null pane_session_id reverts that tab to the
-        // default chip behavior (driven by the source-of-agent flag).
-        void OnAgentChipTargetChanged(String eventJson);
-
-        // Inbound event from WTA carrying {method:"restart_agent_stack"}.
-        // Emitted by the `/restart` slash command. The page tears down
-        // every agent pane, force-restarts the wta-master process via
-        // `SharedWta::Restart()` (bypassing the AcquirePane refcount),
-        // and re-toggles the active tab's pane so the user lands on a
-        // fresh agent CLI session under the same stable master pipe.
-        void OnRestartAgentStackRequested(String eventJson);
-
-        // Inbound completion for a destructive agent-session retirement:
-        // {method:"agent_sessions_retired",params:{operation_id,success,reason,failed_tabs}}.
-        void OnAgentSessionsRetired(String eventJson);
-
         // Inbound notification that the master Session Registry changed.
         // Refreshes an open Sidebar History view immediately; the periodic
         // refresh remains as a missed-notification fallback.
@@ -271,7 +205,6 @@ namespace TerminalApp
         Windows.Foundation.IAsyncOperation<Boolean> GetProtocolPaneIsBackground(Guid paneSessionId);
         Windows.Foundation.IAsyncOperation<Windows.Foundation.Collections.IVector<Microsoft.Terminal.Protocol.ProfileInfo> > GetProtocolProfiles();
         Windows.Foundation.IAsyncOperation<String> CreateNativeProfileResumeTab(String eventJson);
-        void OnAgentContextMenuRequested(String eventJson);
         void OnVerifiedNativeHook(String eventJson, Guid paneId, UInt64 rootProcessHandle);
     }
 }

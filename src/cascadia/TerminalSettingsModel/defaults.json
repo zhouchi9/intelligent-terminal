@@ -37,25 +37,8 @@
     "minimizeToNotificationArea": false,
     "alwaysShowNotificationIcon": false,
 
-    // Agent Integration
-    "agentPanePosition": "bottom",
-
     "profiles":
     [
-        {
-            "guid": "{fd19208a-412b-4857-8a2d-9ca592b4b16e}",
-            "name": "Agent Pane",
-            "hidden": true,
-            "padding": "8, 8, 8, 0",
-            "scrollbarState": "hidden",
-            // `graceful`, not `always`: a helper that exits cleanly takes its
-            // pane with it, but one that was killed leaves the pane behind
-            // exactly like every other profile. That is what lets a saved
-            // layout still describe the agent pane when wta died first — a
-            // system shutdown kills wta while Terminal's own save is queued.
-            "closeOnExit": "graceful",
-            "suppressApplicationTitle": true
-        },
         {
             "guid": "{61c54bbd-c2c6-5271-96e7-009a87ff44bf}",
             "name": "Windows PowerShell",
@@ -552,7 +535,6 @@
         { "command": "renameTab", "id": "Terminal.RenameTab" },
         { "command": "openTabRenamer", "id": "Terminal.OpenTabRenamer" },
         { "command": "commandPalette", "id": "Terminal.ToggleCommandPalette" },
-        { "command": { "action": "commandPalette", "launchMode": "agentDelegation" }, "id": "Terminal.OpenAgentDelegation" },
         { "command": "showProtocolInfo", "id": "Terminal.ShowProtocolInfo" },
         { "command": "identifyWindow", "id": "Terminal.IdentifyWindow" },
         { "command": "openWindowRenamer", "id": "Terminal.OpenWindowRenamer" },
@@ -763,7 +745,6 @@
         { "keys": "ctrl+shift+f", "id": "Terminal.FindText" },
         { "keys": "ctrl+f", "id": "Terminal.TabSearch" },
         { "keys": "ctrl+shift+p", "id": "Terminal.ToggleCommandPalette" },
-        { "keys": "alt+shift+/", "id": "Terminal.OpenAgentDelegation" },
         { "keys": "win+sc(41)", "id": "Terminal.QuakeMode" },
         { "keys": "alt+space", "id": "Terminal.OpenSystemMenu" },
         { "keys": "ctrl+shift+s", "id": "Terminal.ToggleSidebar" },
