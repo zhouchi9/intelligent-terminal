@@ -5131,20 +5131,22 @@ namespace winrt::TerminalApp::implementation
     // meaningful target on a non-terminal tab anyway.
     void TerminalPage::_UpdateBottomBarVisibility()
     {
-        const auto focusedTabImpl = _GetFocusedTabImpl();
-        bool isTerminalTab = true;
-        if (focusedTabImpl)
-        {
-            if (const auto content = focusedTabImpl->GetActiveContent())
-            {
-                const bool isTerm = content.try_as<TerminalApp::TerminalPaneContent>() != nullptr;
-                const bool isAgent = content.try_as<TerminalApp::AgentPaneContent>() != nullptr;
-                isTerminalTab = isTerm || isAgent;
-            }
-        }
         if (auto barRoot = BottomBarRoot())
         {
-            barRoot.Visibility(isTerminalTab ? Visibility::Visible : Visibility::Collapsed);
+            // AgentRail: the bottom bar is permanently collapsed. Its last
+            // resident affordance (the agent toggle) is hidden, diagnostics
+            // surface in the agent pane itself, and the session list is
+            // reachable from the sidebar (Ctrl+Shift+/ still works). Keeping
+            // the strip visible only reserved dead space and let the pane
+            // overflow clip at the window bottom edge.
+            barRoot.Visibility(Visibility::Collapsed);
+        }
+        // AgentRail: the bottom agent button is permanently hidden.
+        // The pane itself remains functional (sidebar / command palette
+        // entry points), only the bottom-bar affordance is gone.
+        if (auto toggleBtn = AgentToggleButton())
+        {
+            toggleBtn.Visibility(Visibility::Collapsed);
         }
     }
 

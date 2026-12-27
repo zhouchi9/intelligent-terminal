@@ -120,7 +120,9 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
-            <!-- Button 1: AI toggle (dock/collapse bottom pane) -->
+            <!-- Button 1: AI toggle (dock/collapse bottom pane).
+                 AgentRail: hidden — the pane stays reachable via the
+                 sidebar/command palette, but no bottom-bar button. -->
             <Button x:Name="AgentToggleButton"
                     Grid.Column="0"
                     Width="32"
@@ -128,6 +130,7 @@
                     Padding="0"
                     Background="Transparent"
                     BorderBrush="Transparent"
+                    Visibility="Collapsed"
                     Click="_AgentToggleButtonOnClick">
                 <ToolTipService.ToolTip>
                     <ToolTip>
