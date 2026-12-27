@@ -130,10 +130,18 @@ namespace TerminalApp
         void WindowActivated(Boolean activated);
         void SendContentToOther(RequestReceiveContentArgs args);
 
+        // agentrail: titlebar chrome-button actions (rail side ⇄, rail
+        // collapse ◧, secondary terminal ▭).
+        void ToggleRailSide();
+        void ToggleRailCollapse();
+        void ToggleSecondaryTerminal();
+
         event Windows.Foundation.TypedEventHandler<Object, Object> TitleChanged;
         event Windows.Foundation.TypedEventHandler<Object, Object> CloseWindowRequested;
         event Windows.Foundation.TypedEventHandler<Object, Windows.UI.Xaml.UIElement> SetTitleBarContent;
         event Windows.Foundation.TypedEventHandler<Object, Boolean> SetRailSide;
+        // agentrail: vertical-only titlebar buttons visibility follows layout.
+        event Windows.Foundation.TypedEventHandler<Object, Boolean> ChromeButtonsVisibilityChanged;
         event Windows.Foundation.TypedEventHandler<Object, Object> FocusModeChanged;
         event Windows.Foundation.TypedEventHandler<Object, Object> FullscreenChanged;
         event Windows.Foundation.TypedEventHandler<Object, Object> AlwaysOnTopChanged;

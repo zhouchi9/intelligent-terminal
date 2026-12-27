@@ -44,6 +44,21 @@ public:
     void SetContent(winrt::Windows::UI::Xaml::UIElement content) override;
     void SetTitlebarContent(winrt::Windows::UI::Xaml::UIElement content);
     void SetRailSide(bool railOnRight);
+
+    // agentrail: forward layout-driven chrome-button visibility to the
+    // hosted titlebar (⇄ ◧ ▭ exist only in the vertical layout).
+    void SetTitlebarChromeButtonsVisible(bool visible);
+
+    // agentrail: pixel-rect of the ⇄/◧/▭ group (window-relative), empty when
+    // hidden. Used to punch the group out of the drag-bar window region.
+    til::rect _GetChromeButtonsRect() const;
+
+    // agentrail: chrome-button events re-raised from the hosted titlebar.
+    // WindowsTerminal isn't a projected (idl) project, so these are plain
+    // til::typed_event members that AppHost subscribes to directly.
+    til::typed_event<winrt::Windows::Foundation::IInspectable, winrt::Windows::Foundation::IInspectable> RailSideRequested;
+    til::typed_event<winrt::Windows::Foundation::IInspectable, winrt::Windows::Foundation::IInspectable> RailCollapseRequested;
+    til::typed_event<winrt::Windows::Foundation::IInspectable, winrt::Windows::Foundation::IInspectable> SecondaryToggleRequested;
     void OnApplicationThemeChanged(const winrt::Windows::UI::Xaml::ElementTheme& requestedTheme) override;
 
     void SetTitlebarBackground(winrt::Windows::UI::Xaml::Media::Brush brush);

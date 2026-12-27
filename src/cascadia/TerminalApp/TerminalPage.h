@@ -256,6 +256,12 @@ namespace winrt::TerminalApp::implementation
         bool AttachContent(Windows::Foundation::Collections::IVector<Microsoft::Terminal::Settings::Model::ActionAndArgs> args, uint32_t tabIndex, uint64_t transferId = 0);
         void SendContentToOther(winrt::TerminalApp::RequestReceiveContentArgs args);
 
+        // agentrail: titlebar chrome-button actions (rail side ⇄, rail
+        // collapse ◧, secondary terminal ▭).
+        void ToggleRailSide();
+        void ToggleRailCollapse();
+        void ToggleSecondaryTerminal();
+
         uint32_t NumberOfTabs() const;
         bool CanKeepTabRunning(const winrt::guid& tabId);
         bool IsTabKeepRunning(const winrt::guid& tabId);
@@ -308,6 +314,8 @@ namespace winrt::TerminalApp::implementation
         til::typed_event<IInspectable, IInspectable> CloseWindowRequested;
         til::typed_event<IInspectable, winrt::Windows::UI::Xaml::UIElement> SetTitleBarContent;
         til::typed_event<IInspectable, bool> SetRailSide;
+        // agentrail: vertical-only titlebar buttons visibility follows layout.
+        til::typed_event<IInspectable, bool> ChromeButtonsVisibilityChanged;
         til::typed_event<IInspectable, IInspectable> FocusModeChanged;
         til::typed_event<IInspectable, IInspectable> FullscreenChanged;
         til::typed_event<IInspectable, IInspectable> ChangeMaximizeRequested;

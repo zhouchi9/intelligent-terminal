@@ -64,6 +64,15 @@ private:
                                 const winrt::Windows::UI::Xaml::UIElement& arg);
     void _UpdateRailSide(const winrt::Windows::Foundation::IInspectable& sender,
                          const bool railOnRight);
+    // agentrail: titlebar chrome-button (⇄ ◧ ▭) actions + visibility.
+    void _OnRailSideButton(const winrt::Windows::Foundation::IInspectable&,
+                           const winrt::Windows::Foundation::IInspectable&);
+    void _OnRailCollapseButton(const winrt::Windows::Foundation::IInspectable&,
+                               const winrt::Windows::Foundation::IInspectable&);
+    void _OnSecondaryToggleButton(const winrt::Windows::Foundation::IInspectable&,
+                                  const winrt::Windows::Foundation::IInspectable&);
+    void _UpdateChromeButtonsVisibility(const winrt::Windows::Foundation::IInspectable&,
+                                        const bool visible);
     void _UpdateTheme(const winrt::Windows::Foundation::IInspectable&,
                       const winrt::Microsoft::Terminal::Settings::Model::Theme& arg);
     void _FocusModeChanged(const winrt::Windows::Foundation::IInspectable& sender,
@@ -183,6 +192,7 @@ private:
         winrt::TerminalApp::TerminalWindow::RequestWindowList_revoker RequestWindowList;
         winrt::TerminalApp::TerminalWindow::RequestOpenWindow_revoker RequestOpenWindow;
         winrt::TerminalApp::TerminalWindow::PropertyChanged_revoker PropertyChanged;
+        winrt::TerminalApp::TerminalWindow::ChromeButtonsVisibilityChanged_revoker ChromeButtonsVisibilityChanged;
         winrt::TerminalApp::TerminalWindow::SettingsChanged_revoker SettingsChanged;
         winrt::TerminalApp::TerminalWindow::WindowSizeChanged_revoker WindowSizeChanged;
     } _revokers{};
@@ -201,6 +211,10 @@ private:
         winrt::event_token DragRegionClicked;
         winrt::event_token WindowVisibilityChanged;
         winrt::event_token MaximizeChanged;
+        // agentrail: titlebar chrome-button events (tokens for manual revoke).
+        winrt::event_token RailSideRequested;
+        winrt::event_token RailCollapseRequested;
+        winrt::event_token SecondaryToggleRequested;
         // LOAD BEARING!!
         //If you add events here, make sure they're revoked in AppHost::_revokeWindowCallbacks
     } _windowCallbacks{};

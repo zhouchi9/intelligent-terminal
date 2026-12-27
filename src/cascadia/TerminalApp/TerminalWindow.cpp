@@ -1341,6 +1341,31 @@ namespace winrt::TerminalApp::implementation
         return false;
     }
 
+    // agentrail: titlebar chrome-button actions forwarded to the page.
+    void TerminalWindow::ToggleRailSide()
+    {
+        if (_root)
+        {
+            _root->ToggleRailSide();
+        }
+    }
+
+    void TerminalWindow::ToggleRailCollapse()
+    {
+        if (_root)
+        {
+            _root->ToggleRailCollapse();
+        }
+    }
+
+    void TerminalWindow::ToggleSecondaryTerminal()
+    {
+        if (_root)
+        {
+            _root->ToggleSecondaryTerminal();
+        }
+    }
+
     void TerminalWindow::WindowName(const winrt::hstring& name)
     {
         const auto oldIsQuakeMode = _WindowProperties->IsQuakeWindow();

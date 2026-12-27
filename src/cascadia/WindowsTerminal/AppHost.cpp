@@ -207,6 +207,17 @@ void AppHost::Initialize()
         // content in Create.
         _windowLogic.SetTitleBarContent({ this, &AppHost::_UpdateTitleBarContent });
         _windowLogic.SetRailSide({ this, &AppHost::_UpdateRailSide });
+
+        // agentrail: titlebar chrome-button actions (⇄ ◧ ▭). The window
+        // re-raises them from the hosted TitlebarControl; they are plain
+        // C++ events on the (non-projected) window class, so subscription
+        // lifetime is managed in _revokeWindowCallbacks.
+        if (auto nonClientWindow{ static_cast<NonClientIslandWindow*>(_window.get()) })
+        {
+            _windowCallbacks.RailSideRequested = nonClientWindow->RailSideRequested([this](auto&&, auto&&) { _OnRailSideButton(nullptr, nullptr); });
+            _windowCallbacks.RailCollapseRequested = nonClientWindow->RailCollapseRequested([this](auto&&, auto&&) { _OnRailCollapseButton(nullptr, nullptr); });
+            _windowCallbacks.SecondaryToggleRequested = nonClientWindow->SecondaryToggleRequested([this](auto&&, auto&&) { _OnSecondaryToggleButton(nullptr, nullptr); });
+        }
     }
 
     // These call APIs that are reentrant on the window message loop. If
@@ -265,6 +276,10 @@ void AppHost::Initialize()
     // call Create, so that when the app sets up the titlebar brush, we're
     // already prepared to listen for the change notification
     _revokers.PropertyChanged = _windowLogic.PropertyChanged(winrt::auto_revoke, { this, &AppHost::_PropertyChangedHandler });
+
+    // agentrail: layout switches raise this through TerminalWindow; subscribe
+    // before Create so the first _UpdateTabLayoutHost is not missed.
+    _revokers.ChromeButtonsVisibilityChanged = _windowLogic.ChromeButtonsVisibilityChanged(winrt::auto_revoke, { this, &AppHost::_UpdateChromeButtonsVisibility });
 
     _appLogic.Create();
     _windowLogic.Create();
@@ -427,6 +442,42 @@ void AppHost::_revokeWindowCallbacks()
     _window->DragRegionClicked(_windowCallbacks.DragRegionClicked);
     _window->WindowVisibilityChanged(_windowCallbacks.WindowVisibilityChanged);
     _window->MaximizeChanged(_windowCallbacks.MaximizeChanged);
+    if (auto nonClientWindow{ static_cast<NonClientIslandWindow*>(_window.get()) })
+    {
+        nonClientWindow->RailSideRequested(_windowCallbacks.RailSideRequested);
+        nonClientWindow->RailCollapseRequested(_windowCallbacks.RailCollapseRequested);
+        nonClientWindow->SecondaryToggleRequested(_windowCallbacks.SecondaryToggleRequested);
+    }
+}
+
+// agentrail: titlebar chrome-button actions forwarded to the page.
+void AppHost::_OnRailSideButton(const winrt::Windows::Foundation::IInspectable& /*sender*/, const winrt::Windows::Foundation::IInspectable& /*args*/)
+{
+    std::wofstream log{ L"C:\\Users\\zhouchi\\AppData\\Local\\Temp\\agentrail-titlebar.log", std::ios_base::app };
+    log << L"APPHOST-RAILSIDE\n";
+    _windowLogic.ToggleRailSide();
+}
+
+void AppHost::_OnRailCollapseButton(const winrt::Windows::Foundation::IInspectable& /*sender*/, const winrt::Windows::Foundation::IInspectable& /*args*/)
+{
+    std::wofstream log{ L"C:\\Users\\zhouchi\\AppData\\Local\\Temp\\agentrail-titlebar.log", std::ios_base::app };
+    log << L"APPHOST-RAILCOLLAPSE\n";
+    _windowLogic.ToggleRailCollapse();
+}
+
+void AppHost::_OnSecondaryToggleButton(const winrt::Windows::Foundation::IInspectable& /*sender*/, const winrt::Windows::Foundation::IInspectable& /*args*/)
+{
+    std::wofstream log{ L"C:\\Users\\zhouchi\\AppData\\Local\\Temp\\agentrail-titlebar.log", std::ios_base::app };
+    log << L"APPHOST-SECTOGGLE\n";
+    _windowLogic.ToggleSecondaryTerminal();
+}
+
+void AppHost::_UpdateChromeButtonsVisibility(const winrt::Windows::Foundation::IInspectable& /*sender*/, const bool visible)
+{
+    if (auto nonClientWindow{ static_cast<NonClientIslandWindow*>(_window.get()) })
+    {
+        nonClientWindow->SetTitlebarChromeButtonsVisible(visible);
+    }
 }
 
 // Method Description:

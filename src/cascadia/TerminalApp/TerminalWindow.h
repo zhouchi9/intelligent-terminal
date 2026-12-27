@@ -103,6 +103,11 @@ namespace winrt::TerminalApp::implementation
         void IdentifyWindow();
         bool FocusTab(const winrt::TerminalApp::Tab& tab);
 
+        // agentrail: titlebar chrome-button actions forwarded to the page.
+        void ToggleRailSide();
+        void ToggleRailCollapse();
+        void ToggleSecondaryTerminal();
+
         std::optional<uint32_t> LoadPersistedLayoutIdx() const;
         winrt::Microsoft::Terminal::Settings::Model::WindowLayout LoadPersistedLayout();
 
@@ -234,6 +239,7 @@ namespace winrt::TerminalApp::implementation
 
         FORWARDED_TYPED_EVENT(SetTitleBarContent, winrt::Windows::Foundation::IInspectable, winrt::Windows::UI::Xaml::UIElement, _root, SetTitleBarContent);
         FORWARDED_TYPED_EVENT(SetRailSide, winrt::Windows::Foundation::IInspectable, bool, _root, SetRailSide);
+        FORWARDED_TYPED_EVENT(ChromeButtonsVisibilityChanged, winrt::Windows::Foundation::IInspectable, bool, _root, ChromeButtonsVisibilityChanged);
         FORWARDED_TYPED_EVENT(TitleChanged, winrt::Windows::Foundation::IInspectable, winrt::Windows::Foundation::IInspectable, _root, TitleChanged);
         FORWARDED_TYPED_EVENT(CloseWindowRequested, winrt::Windows::Foundation::IInspectable, winrt::Windows::Foundation::IInspectable, _root, CloseWindowRequested);
         FORWARDED_TYPED_EVENT(FocusModeChanged, winrt::Windows::Foundation::IInspectable, winrt::Windows::Foundation::IInspectable, _root, FocusModeChanged);

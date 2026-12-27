@@ -24,6 +24,27 @@ namespace winrt::TerminalApp::implementation
         // and drag bar move to the left of the hosted chrome column).
         void SetRailSide(bool railOnRight);
 
+        // agentrail: vertical-only titlebar buttons (rail side ⇄, rail
+        // collapse ◧, secondary terminal ▭). til::typed_event public
+        // members double as the idl event accessors via operator().
+        til::typed_event<IInspectable, IInspectable> RailSideRequested;
+        til::typed_event<IInspectable, IInspectable> RailCollapseRequested;
+        til::typed_event<IInspectable, IInspectable> SecondaryToggleRequested;
+        // Raised when the ⇄/◧/▭ group's layout changes so the host can
+        // re-punch its drag-region hole.
+        til::typed_event<IInspectable, IInspectable> ChromeButtonsLayoutChanged;
+        void SetVerticalChromeButtonsVisible(bool visible);
+        void SetRailSideButtonGlyph(bool railOnRight);
+
+        // agentrail: bounds of the ⇄/◧/▭ group relative to this control, in
+        // DIPs. Empty when the group is collapsed. The window punches this
+        // rect out of its drag region so the buttons stay XAML-interactive.
+        winrt::Windows::Foundation::Rect ChromeButtonsRect();
+
+        void RailSide_Click(const winrt::Windows::Foundation::IInspectable& sender, const winrt::Windows::UI::Xaml::RoutedEventArgs& e);
+        void RailCollapse_Click(const winrt::Windows::Foundation::IInspectable& sender, const winrt::Windows::UI::Xaml::RoutedEventArgs& e);
+        void SecondaryToggle_Click(const winrt::Windows::Foundation::IInspectable& sender, const winrt::Windows::UI::Xaml::RoutedEventArgs& e);
+
         bool Focused();
         void Focused(bool focused);
 

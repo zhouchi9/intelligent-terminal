@@ -6404,6 +6404,8 @@ namespace winrt::TerminalApp::implementation
         // construction, but the page may raise its first side notice before
         // that; re-announce here so the hosted titlebar is always in sync.
         SetRailSide.raise(*this, _railOnRight);
+        // agentrail: the ⇄/◧/▭ titlebar buttons exist only in vertical layout.
+        ChromeButtonsVisibilityChanged.raise(*this, _isVerticalLayout);
         SessionToggleButton().Visibility(_isVerticalLayout ? Visibility::Collapsed : Visibility::Visible);
         _tabStrip.TopChromeContent(nullptr);
         if (_hasTitlebarHost)
@@ -7355,6 +7357,90 @@ namespace winrt::TerminalApp::implementation
         if (sidebarFocus && !_IsVisibleSidebarControl(sidebarFocus))
         {
             _FocusSidebarTerminalFallback();
+        }
+    }
+
+    // agentrail: ⇄ titlebar button — flip the sidebar edge, persist it, and
+    // reflow the rail + hosted chrome. _UpdateRailOnRightFlag raises
+    // SetRailSide so the window titlebar mirrors the new side.
+    void TerminalPage::ToggleRailSide()
+    {
+        const auto globals = _settings.GlobalSettings();
+        const auto next = globals.SidebarSide() == SidebarSide::Right ? SidebarSide::Left : SidebarSide::Right;
+        globals.SidebarSide(next);
+        _UpdateRailOnRightFlag();
+        if (_tabRow)
+        {
+            winrt::get_self<implementation::TabRowControl>(_tabRow)->SetRailSide(_railOnRight);
+        }
+        if (_isVerticalLayout)
+        {
+            _ApplyVerticalLayoutReshape(false);
+        }
+        _settings.WriteSettingsToDisk();
+    }
+
+    // agentrail: ◧ titlebar button — same path as the rail's own collapse
+    // button and the settings toggle.
+    void TerminalPage::ToggleRailCollapse()
+    {
+        _OnVerticalRailCollapseRequested(nullptr, nullptr);
+    }
+
+    // agentrail: ▭ titlebar button — three states per tab. No secondary pane
+    // yet → create a default-profile terminal split off the bottom; open →
+    // stash; hidden → restore.
+    void TerminalPage::ToggleSecondaryTerminal()
+    {
+        const auto tab{ _GetFocusedTabImpl() };
+        {
+            std::wofstream log{ L"C:\\Users\\zhouchi\\AppData\\Local\\Temp\\agentrail-titlebar.log", std::ios_base::app };
+            log << L"SECTOGGLE-PAGE tab=" << (tab ? 1 : 0) << L"\n";
+        }
+        if (!tab)
+        {
+            return;
+        }
+
+        if (!tab->FindSecondaryPane())
+        {
+            auto newPane = _MakeTerminalPane();
+            if (!newPane)
+            {
+                std::wofstream log{ L"C:\\Users\\zhouchi\\AppData\\Local\\Temp\\agentrail-titlebar.log", std::ios_base::app };
+                log << L"SECTOGGLE-PAGE makePane=null\n";
+                return;
+            }
+            // The setting is the height in px of the bottom pane; convert to
+            // the fraction of the tab that the NEW pane takes.
+            const auto globals = _settings.GlobalSettings();
+            const auto heightPx = static_cast<float>(globals.SecondaryTerminalHeight());
+            float avail = 0.0f;
+            if (const auto control = tab->GetActiveTerminalControl())
+            {
+                avail = static_cast<float>(control.ActualHeight());
+            }
+            const auto splitSize = std::clamp(heightPx / std::max(avail, 600.0f), 0.1f, 0.9f);
+            {
+                std::wofstream log{ L"C:\\Users\\zhouchi\\AppData\\Local\\Temp\\agentrail-titlebar.log", std::ios_base::app };
+                log << L"SECTOGGLE-PAGE splitting size=" << splitSize << L" avail=" << avail << L"\n";
+            }
+            tab->SplitPaneAtRoot(SplitDirection::Down, newPane, splitSize);
+            tab->SetSecondaryPane(newPane);
+            return;
+        }
+
+        {
+            std::wofstream log{ L"C:\\Users\\zhouchi\\AppData\\Local\\Temp\\agentrail-titlebar.log", std::ios_base::app };
+            log << L"SECTOGGLE-PAGE " << (tab->IsSecondaryPaneOpen() ? L"stash" : L"restore") << L"\n";
+        }
+        if (tab->IsSecondaryPaneOpen())
+        {
+            tab->StashSecondaryPane();
+        }
+        else
+        {
+            tab->RestoreSecondaryPane();
         }
     }
 

@@ -33,6 +33,22 @@ namespace TerminalApp
         // (readout/drag star column moves left of the chrome column).
         void SetRailSide(Boolean railOnRight);
 
+        // agentrail: vertical-only titlebar buttons (rail side ⇄, rail
+        // collapse ◧, secondary terminal ▭).
+        event Windows.Foundation.TypedEventHandler<Object, Object> RailSideRequested;
+        event Windows.Foundation.TypedEventHandler<Object, Object> RailCollapseRequested;
+        event Windows.Foundation.TypedEventHandler<Object, Object> SecondaryToggleRequested;
+        // Raised whenever the ⇄/◧/▭ group's layout changes, so the host can
+        // re-punch its drag-region hole.
+        event Windows.Foundation.TypedEventHandler<Object, Object> ChromeButtonsLayoutChanged;
+        void SetVerticalChromeButtonsVisible(Boolean visible);
+        void SetRailSideButtonGlyph(Boolean railOnRight);
+
+        // agentrail: bounds of the ⇄/◧/▭ group relative to this control, in
+        // DIPs. Empty when the group is collapsed. The window punches this
+        // rect out of its drag region so the buttons stay XAML-interactive.
+        Windows.Foundation.Rect ChromeButtonsRect();
+
         void HoverButton(CaptionButton button);
         void PressButton(CaptionButton button);
         void ClickButton(CaptionButton button);

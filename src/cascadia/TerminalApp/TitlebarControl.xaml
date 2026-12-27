@@ -39,9 +39,59 @@
             MinWidth="45.0"
             DoubleTapped="DragBar_DoubleTapped" />
 
-    <local:MinMaxCloseControl x:Name="MinMaxCloseControl"
-                              Grid.Column="2"
-                              HorizontalAlignment="Right" />
+    <StackPanel x:Name="ChromeButtonsPanel"
+                Grid.Column="2"
+                Orientation="Horizontal"
+                HorizontalAlignment="Right">
+        <!--
+            agentrail: vertical-layout-only chrome buttons. Rail side
+            toggle (⇄), rail collapse (◧) and the secondary terminal
+            toggle (▭). Hidden in horizontal layout via
+            SetVerticalChromeButtonsVisible.
+        -->
+        <Button x:Name="RailSideButton"
+                Height="40"
+                Width="44"
+                Padding="0"
+                BorderThickness="0"
+                Background="Transparent"
+                FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                FontSize="10"
+                Foreground="{ThemeResource SystemControlForegroundBaseHighBrush}"
+                Content="&#xE76C;"
+                AutomationProperties.Name="侧栏换边"
+                Click="RailSide_Click"
+                ToolTipService.ToolTip="侧栏换边" />
+        <Button x:Name="RailCollapseButton"
+                Height="40"
+                Width="44"
+                Padding="0"
+                BorderThickness="0"
+                Background="Transparent"
+                FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                FontSize="10"
+                Foreground="{ThemeResource SystemControlForegroundBaseHighBrush}"
+                Content="&#xE700;"
+                AutomationProperties.Name="收起或展开侧栏"
+                Click="RailCollapse_Click"
+                ToolTipService.ToolTip="收起/展开侧栏" />
+        <Button x:Name="SecondaryToggleButton"
+                Height="40"
+                Width="44"
+                Padding="0"
+                BorderThickness="0"
+                Background="Transparent"
+                FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                FontSize="10"
+                Foreground="{ThemeResource SystemControlForegroundBaseHighBrush}"
+                Content="&#xE90E;"
+                AutomationProperties.Name="副终端"
+                Click="SecondaryToggle_Click"
+                ToolTipService.ToolTip="副终端" />
+
+        <local:MinMaxCloseControl x:Name="MinMaxCloseControl"
+                                  HorizontalAlignment="Right" />
+    </StackPanel>
 
     <!--  This border needs to be added manually until GH#10320 is fixed  -->
     <Border Grid.Column="1"

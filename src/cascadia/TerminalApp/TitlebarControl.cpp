@@ -26,6 +26,15 @@ namespace winrt::TerminalApp::implementation
         MinMaxCloseControl().MaximizeClick({ this, &TitlebarControl::Maximize_Click });
         MinMaxCloseControl().CloseClick({ this, &TitlebarControl::Close_Click });
 
+        // agentrail: let the host re-punch the chrome-buttons drag-region
+        // hole whenever the group's size settles or changes.
+        ChromeButtonsPanel().SizeChanged([weakThis = get_weak()](auto&&, auto&&) {
+            if (auto self{ weakThis.get() })
+            {
+                self->ChromeButtonsLayoutChanged.raise(*self, nullptr);
+            }
+        });
+
         // Listen for changes to the Background. If the Background changes,
         // we'll want to manually adjust the RequestedTheme of our caption
         // buttons, so the foreground stands out against whatever BG color was
@@ -228,7 +237,94 @@ namespace winrt::TerminalApp::implementation
         definitions.GetAt(1).Width(railOnRight ? autoLength : starLength);
         Controls::Grid::SetColumn(ContentRoot(), railOnRight ? 1 : 0);
         Controls::Grid::SetColumn(DragBar(), railOnRight ? 0 : 1);
+        SetRailSideButtonGlyph(railOnRight);
         _PlaceAdoptedReadout();
+    }
+
+    // agentrail: point the ⇄ button where the rail would move to.
+    void TitlebarControl::SetRailSideButtonGlyph(const bool railOnRight)
+    {
+        if (RailSideButton())
+        {
+            RailSideButton().Content(winrt::box_value(railOnRight ? L"\uE76B" : L"\uE76C"));
+        }
+    }
+
+    void TitlebarControl::SetVerticalChromeButtonsVisible(const bool visible)
+    {
+        const auto visibility = visible ? Visibility::Visible : Visibility::Collapsed;
+        if (RailSideButton())
+        {
+            RailSideButton().Visibility(visibility);
+        }
+        if (RailCollapseButton())
+        {
+            RailCollapseButton().Visibility(visibility);
+        }
+        if (SecondaryToggleButton())
+        {
+            SecondaryToggleButton().Visibility(visibility);
+        }
+    }
+
+    winrt::Windows::Foundation::Rect TitlebarControl::ChromeButtonsRect()
+    {
+        // Bounds of the ⇄/◧/▭ group relative to this control, spanning from
+        // the left edge of RailSideButton to the right edge of
+        // SecondaryToggleButton. Empty when the buttons are hidden
+        // (horizontal layout) so the window can skip the drag-region hole.
+        // MinMaxCloseControl stays covered by the drag bar so Snap Layouts
+        // (HTMAXBUTTON) keep working.
+        try
+        {
+            const auto first = RailSideButton();
+            const auto last = SecondaryToggleButton();
+            if (!first || !last || first.Visibility() != Visibility::Visible || last.Visibility() != Visibility::Visible || first.ActualWidth() <= 0)
+            {
+                std::wofstream log{ L"C:\\Users\\zhouchi\\AppData\\Local\\Temp\\agentrail-titlebar.log", std::ios_base::app };
+                log << L"CHROME-RECT empty vis=" << (first ? (first.Visibility() == Visibility::Visible ? 1 : 0) : -1)
+                    << L" w=" << (first ? first.ActualWidth() : -1.0) << L"\n";
+                return {};
+            }
+            const auto topLeft = first.TransformToVisual(*this).TransformPoint(winrt::Windows::Foundation::Point{ 0.0f, 0.0f });
+            const auto bottomRight = last.TransformToVisual(*this).TransformPoint(winrt::Windows::Foundation::Point{ static_cast<float>(last.ActualWidth()), static_cast<float>(last.ActualHeight()) });
+            const winrt::Windows::Foundation::Rect rect{
+                topLeft.X,
+                topLeft.Y,
+                bottomRight.X - topLeft.X,
+                bottomRight.Y - topLeft.Y
+            };
+            std::wofstream log{ L"C:\\Users\\zhouchi\\AppData\\Local\\Temp\\agentrail-titlebar.log", std::ios_base::app };
+            log << L"CHROME-RECT " << rect.X << L"," << rect.Y << L" " << rect.Width << L"x" << rect.Height << L"\n";
+            return rect;
+        }
+        catch (...)
+        {
+            std::wofstream log{ L"C:\\Users\\zhouchi\\AppData\\Local\\Temp\\agentrail-titlebar.log", std::ios_base::app };
+            log << L"CHROME-RECT exception\n";
+            return {};
+        }
+    }
+
+    void TitlebarControl::RailSide_Click(const winrt::Windows::Foundation::IInspectable&, const winrt::Windows::UI::Xaml::RoutedEventArgs&)
+    {
+        std::wofstream log{ L"C:\\Users\\zhouchi\\AppData\\Local\\Temp\\agentrail-titlebar.log", std::ios_base::app };
+        log << L"RAILSIDE-CLICK\n";
+        RailSideRequested.raise(*this, nullptr);
+    }
+
+    void TitlebarControl::RailCollapse_Click(const winrt::Windows::Foundation::IInspectable&, const winrt::Windows::UI::Xaml::RoutedEventArgs&)
+    {
+        std::wofstream log{ L"C:\\Users\\zhouchi\\AppData\\Local\\Temp\\agentrail-titlebar.log", std::ios_base::app };
+        log << L"RAILCOLLAPSE-CLICK\n";
+        RailCollapseRequested.raise(*this, nullptr);
+    }
+
+    void TitlebarControl::SecondaryToggle_Click(const winrt::Windows::Foundation::IInspectable&, const winrt::Windows::UI::Xaml::RoutedEventArgs&)
+    {
+        std::wofstream log{ L"C:\\Users\\zhouchi\\AppData\\Local\\Temp\\agentrail-titlebar.log", std::ios_base::app };
+        log << L"SECTOGGLE-CLICK\n";
+        SecondaryToggleRequested.raise(*this, nullptr);
     }
 
     void TitlebarControl::_PlaceAdoptedReadout()

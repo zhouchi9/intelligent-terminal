@@ -333,6 +333,39 @@ try
             THROW_IF_NULL_ALLOC(contentRegion);
             THROW_HR_IF(E_FAIL, CombineRgn(region.get(), region.get(), contentRegion.get(), RGN_OR) == ERROR);
         }
+        // agentrail: punch the ⇄/◧/▭ group out of the drag region. Unlike the
+        // caption buttons (manually serviced by the input sink for Snap
+        // Layouts), these are plain XAML buttons and need real mouse input.
+        const auto chromeRect = [this]() {
+            auto r = _GetChromeButtonsRect();
+            if (!r.empty())
+            {
+                // Guard against small DPI-rounding offsets between the
+                // XAML transform and the window-region coordinates. Clamp at
+                // zero: til::rect's operator bool treats negative coords as
+                // "empty", which would silently skip the hole.
+                r.left = std::max<decltype(r.left)>(0, r.left - 16);
+                r.top = std::max<decltype(r.top)>(0, r.top - 8);
+                r.right += 16;
+                r.bottom += 8;
+            }
+            return r;
+        }();
+        {
+            std::wofstream log{ L"C:\\Users\\zhouchi\\AppData\\Local\\Temp\\agentrail-titlebar.log", std::ios_base::app };
+            log << L"RESIZE-DRAGBAR hole=" << (chromeRect.empty() ? 0 : 1) << L" rect=" << chromeRect.left << L"," << chromeRect.top << L" " << chromeRect.width() << L"x" << chromeRect.height() << L"\n";
+        }
+        if (!chromeRect.empty())
+        {
+            if (!region)
+            {
+                region.reset(CreateRectRgn(0, 0, bounds.width(), bounds.height()));
+                THROW_IF_NULL_ALLOC(region);
+            }
+            wil::unique_hrgn hole{ CreateRectRgn(chromeRect.left - bounds.left, chromeRect.top - bounds.top, chromeRect.right - bounds.left, chromeRect.bottom - bounds.top) };
+            THROW_IF_NULL_ALLOC(hole);
+            THROW_HR_IF(E_FAIL, CombineRgn(region.get(), region.get(), hole.get(), RGN_DIFF) == ERROR);
+        }
         THROW_IF_WIN32_BOOL_FALSE(SetWindowRgn(_dragBarWindow.get(), region.get(), FALSE));
         region.release(); // The window owns the region after SetWindowRgn succeeds.
     }
@@ -395,6 +428,14 @@ void NonClientIslandWindow::Initialize()
     // Create our titlebar control
     _titlebar = winrt::TerminalApp::TitlebarControl{ reinterpret_cast<uint64_t>(GetHandle()) };
     _dragBar = _titlebar.DragBar();
+
+    // agentrail: re-raise the titlebar chrome-button events so AppHost can
+    // route them to TerminalPage without depending on the titlebar directly.
+    _titlebar.RailSideRequested([this](auto&&, auto&&) { RailSideRequested.raise(nullptr, nullptr); });
+    _titlebar.RailCollapseRequested([this](auto&&, auto&&) { RailCollapseRequested.raise(nullptr, nullptr); });
+    _titlebar.SecondaryToggleRequested([this](auto&&, auto&&) { SecondaryToggleRequested.raise(nullptr, nullptr); });
+    // agentrail: re-punch the drag-region hole when the ⇄/◧/▭ group lays out.
+    _titlebar.ChromeButtonsLayoutChanged([this](auto&&, auto&&) { _ResizeDragBarWindow(); });
 
     _callbacks.dragBarSizeChanged = _dragBar.SizeChanged(winrt::auto_revoke, { this, &NonClientIslandWindow::_OnDragBarSizeChanged });
     _callbacks.rootGridSizeChanged = _rootGrid.SizeChanged(winrt::auto_revoke, { this, &NonClientIslandWindow::_OnDragBarSizeChanged });
@@ -510,6 +551,41 @@ void NonClientIslandWindow::SetRailSide(const bool railOnRight)
     // agentrail sidebar-side: mirror the rail edge into the hosted chrome so
     // the readout/drag area sit on the correct side of the caption buttons.
     _titlebar.SetRailSide(railOnRight);
+}
+
+void NonClientIslandWindow::SetTitlebarChromeButtonsVisible(const bool visible)
+{
+    // agentrail: the ⇄ ◧ ▭ buttons exist only in the vertical layout; the
+    // page tells us the current layout and we hide the whole group in
+    // horizontal mode.
+    _titlebar.SetVerticalChromeButtonsVisible(visible);
+}
+
+til::rect NonClientIslandWindow::_GetChromeButtonsRect() const
+{
+    // agentrail: window-relative pixel rect of the ⇄/◧/▭ group, used to keep
+    // the drag-bar window from swallowing their mouse input.
+    try
+    {
+        const auto rect = _titlebar.ChromeButtonsRect();
+        if (rect.Width <= 0 || rect.Height <= 0)
+        {
+            return {};
+        }
+        const auto scale = GetCurrentDpiScale();
+        const auto origin = _titlebar.TransformToVisual(_rootGrid).TransformPoint(winrt::Windows::Foundation::Point{ 0.0f, 0.0f });
+        return {
+            til::math::rounding,
+            (origin.X + rect.X) * scale,
+            (origin.Y + rect.Y) * scale,
+            (origin.X + rect.X + rect.Width) * scale,
+            (origin.Y + rect.Y + rect.Height) * scale,
+        };
+    }
+    catch (...)
+    {
+        return {};
+    }
 }
 
 // Method Description:
