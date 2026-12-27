@@ -19,8 +19,6 @@
 #include "EditColorScheme.h"
 #include "AddProfile.h"
 #include "InteractionViewModel.h"
-#include "AIAgents.h"
-#include "AIAgentsViewModel.h"
 #include "LaunchViewModel.h"
 #include "NewTabMenuViewModel.h"
 #include "NewTabMenu.h"
@@ -298,7 +296,6 @@ namespace winrt::Microsoft::Terminal::Settings::Editor::implementation
         // Make sure to initialize the profiles _after_ we have initialized the color schemes page VM, because we pass
         // that VM into the appearance VMs within the profiles
         _InitializeProfilesList();
-        _ProbeHostAgentAvailabilityAsync();
 
         // Apply icons and tooltips (GH#19688, long names may be truncated) to static nav items
         for (const auto& item : SettingsNav().MenuItems())
@@ -491,14 +488,6 @@ namespace winrt::Microsoft::Terminal::Settings::Editor::implementation
 
                 if (foundNavigationParams)
                 {
-                    if (const auto agentsPage = contentFrame().Content().try_as<Editor::AIAgents>();
-                        externalReload && agentsPage && tag.try_as<hstring>() == hstring{ aiAgentsTag } &&
-                        agentsPage.ViewModel().TryUpdateSettings(_settingsClone.GlobalSettings()))
-                    {
-                        SettingsNav().SelectedItem(item);
-                        return;
-                    }
-
                     // found the one that was selected before the refresh
                     _Navigate(destination, subPage);
                     return;
@@ -514,18 +503,6 @@ namespace winrt::Microsoft::Terminal::Settings::Editor::implementation
 
         _UpdateSearchIndex();
     }
-
-    void MainPage::NavigateToAIAgents()
-    {
-        // Select the AI Agents nav item and navigate to it.
-        if (auto navItem = AIAgentsNavItem())
-        {
-            SettingsNav().SelectedItem(navItem);
-            _Navigate(navItem.Tag(), BreadcrumbSubPage::None);
-        }
-    }
-
-    static constexpr std::wstring_view AIAgentsPageId{ L"page.aiagents" };
 
     void MainPage::SetHostingWindow(uint64_t hostingWindow) noexcept
     {
@@ -1083,7 +1060,6 @@ namespace winrt::Microsoft::Terminal::Settings::Editor::implementation
     {
         if (page == ProfileSubPage::Base)
         {
-            _ApplyHostAgentAvailability(profile);
             contentFrame().Navigate(xaml_typename<Editor::Profiles_Base>(), winrt::make<NavigateToPageArgs>(profile, *this, elementToFocus));
         }
         else if (page == ProfileSubPage::Appearance)
@@ -1214,44 +1190,12 @@ namespace winrt::Microsoft::Terminal::Settings::Editor::implementation
                     _breadcrumbs.Append(winrt::make<Breadcrumb>(vm, RS_(L"Nav_Extensions/Content"), BreadcrumbSubPage::None));
                 }
             }
-            else if (*clickedItemTag == aiAgentsTag)
-            {
-                auto aiAgentsVm = winrt::make<AIAgentsViewModel>(_settingsClone.GlobalSettings());
-                winrt::get_self<AIAgentsViewModel>(aiAgentsVm)->SessionsToggleEdited([weak = get_weak()](auto&&, bool) {
-                    if (const auto page = weak.get())
-                    {
-                        page->_sessionsToggleEdited = true;
-                    }
-                });
-                aiAgentsVm.InitShellIntegrationRequested([weak = get_weak()](auto&&, auto target) {
-                    if (auto s = weak.get())
-                    {
-                        s->InitShellIntegrationRequested.raise(*s, target);
-                    }
-                });
-                contentFrame().Navigate(xaml_typename<Editor::AIAgents>(), winrt::make<NavigateToPageArgs>(aiAgentsVm, *this, elementToFocus));
-                contentFrame().Content().as<Editor::AIAgents>().ShowDialogRequested([weak = get_weak()](auto&&, const ContentDialog& dialog) {
-                    if (const auto page = weak.get())
-                    {
-                        page->ShowDialogRequested.raise(*page, dialog);
-                    }
-                });
-                _breadcrumbs.Append(winrt::make<Breadcrumb>(vm, RS_(L"Nav_AIAgents/Content"), BreadcrumbSubPage::None));
-
-                // Dismiss the "NEW" badge after the user visits the page
-                Model::ApplicationState::SharedInstance().DismissBadge(AIAgentsPageId);
-                if (auto badge = AIAgentsBadge())
-                {
-                    badge.Visibility(winrt::Windows::UI::Xaml::Visibility::Collapsed);
-                }
-            }
             else if (*clickedItemTag == globalProfileTag)
             {
                 // lazy load profile defaults VM
                 if (!_profileDefaultsVM)
                 {
                     _profileDefaultsVM = _viewModelForProfile(_settingsClone.ProfileDefaults(), _settingsClone, Dispatcher());
-                    _ApplyHostAgentAvailability(_profileDefaultsVM);
                     _profileDefaultsVM.SetupAppearances(_colorSchemesPageVM.AllColorSchemes());
                     _profileDefaultsVM.IsBaseLayer(true);
                 }
@@ -1682,15 +1626,6 @@ namespace winrt::Microsoft::Terminal::Settings::Editor::implementation
             _MoveXamlParsedNavItemsIntoItemSource();
         }
 
-        // Hide the AI Agents "NEW" badge if the user has already visited the page
-        if (Model::ApplicationState::SharedInstance().BadgeDismissed(AIAgentsPageId))
-        {
-            if (auto badge = AIAgentsBadge())
-            {
-                badge.Visibility(winrt::Windows::UI::Xaml::Visibility::Collapsed);
-            }
-        }
-
         // Manually create a NavigationViewItem and view model for each profile
         // and keep a reference to them in a map so that we
         // can easily modify the correct one when the associated
@@ -1701,7 +1636,6 @@ namespace winrt::Microsoft::Terminal::Settings::Editor::implementation
             if (!profile.Deleted())
             {
                 auto profileVM = _viewModelForProfile(profile, _settingsClone, Dispatcher());
-                _ApplyHostAgentAvailability(profileVM);
                 profileVM.SetupAppearances(_colorSchemesPageVM.AllColorSchemes());
                 auto navItem = _CreateProfileNavViewItem(profileVM);
                 _menuItemSource.Append(navItem);
@@ -1760,7 +1694,6 @@ namespace winrt::Microsoft::Terminal::Settings::Editor::implementation
     {
         const auto newProfile{ profile ? profile : _settingsClone.CreateNewProfile() };
         const auto profileViewModel{ _viewModelForProfile(newProfile, _settingsClone, Dispatcher()) };
-        _ApplyHostAgentAvailability(profileViewModel);
         profileViewModel.SetupAppearances(_colorSchemesPageVM.AllColorSchemes());
         const auto navItem{ _CreateProfileNavViewItem(profileViewModel) };
 
@@ -1831,47 +1764,6 @@ namespace winrt::Microsoft::Terminal::Settings::Editor::implementation
 
         return profileNavItem;
     }
-
-    void MainPage::_ApplyHostAgentAvailability(const Editor::ProfileViewModel& profile)
-    {
-        winrt::get_self<implementation::ProfileViewModel>(profile)->SetAvailableHostAgents(_availableHostAcpAgents, _availableHostDelegates);
-    }
-
-    safe_void_coroutine MainPage::_ProbeHostAgentAvailabilityAsync()
-    {
-        const auto dispatcher = Dispatcher();
-        auto weakThis = get_weak();
-        co_await winrt::resume_background();
-
-        namespace Availability = ::Microsoft::Terminal::AgentAvailability;
-        namespace Registry = ::Microsoft::Terminal::Settings::Model::AgentRegistry;
-        ::Microsoft::Terminal::WtaProcess::RefreshProcessPath();
-        auto availableHostAcpAgents = Availability::ProbeHostAgentIds();
-        std::unordered_set<std::wstring> availableHostDelegates;
-        for (const auto& agent : Registry::BuiltinDelegateAgents)
-        {
-            if (Availability::IsAgentCliInstalled(agent.id))
-            {
-                availableHostDelegates.emplace(agent.id);
-            }
-        }
-
-        co_await wil::resume_foreground(dispatcher);
-        if (auto strongThis = weakThis.get())
-        {
-            strongThis->_availableHostAcpAgents = std::move(availableHostAcpAgents);
-            strongThis->_availableHostDelegates = std::move(availableHostDelegates);
-            for (const auto& profile : strongThis->_profileVMs)
-            {
-                strongThis->_ApplyHostAgentAvailability(profile);
-            }
-            if (strongThis->_profileDefaultsVM)
-            {
-                strongThis->_ApplyHostAgentAvailability(strongThis->_profileDefaultsVM);
-            }
-        }
-    }
-
     void MainPage::_DeleteProfile(const IInspectable /*sender*/, const Editor::DeleteProfileEventArgs& args)
     {
         // Delete profile from settings model

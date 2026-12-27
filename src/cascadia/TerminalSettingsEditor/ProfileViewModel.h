@@ -6,7 +6,6 @@
 #include "DeleteProfileEventArgs.g.h"
 #include "BellSoundViewModel.g.h"
 #include "ProfileViewModel.g.h"
-#include "AIAgentsViewModel.h"
 #include "Utils.h"
 #include "ViewModelHelpers.h"
 
@@ -87,15 +86,6 @@ namespace winrt::Microsoft::Terminal::Settings::Editor::implementation
         hstring CurrentStartingDirectoryPreview() const;
         bool UseParentProcessDirectory() const;
         void UseParentProcessDirectory(const bool useParent);
-        Windows::Foundation::Collections::IObservableVector<Editor::AgentEntry> AgentPaneBackendList() const noexcept { return _agentPaneBackendList; }
-        Editor::AgentEntry CurrentAgentPaneBackend();
-        void CurrentAgentPaneBackend(const Editor::AgentEntry& value);
-        Windows::Foundation::Collections::IObservableVector<Editor::AgentEntry> CommandPaletteAgentList() const noexcept { return _commandPaletteAgentList; }
-        Editor::AgentEntry CurrentCommandPaletteAgent();
-        void CurrentCommandPaletteAgent(const Editor::AgentEntry& value);
-        void SetAvailableHostAgents(const std::unordered_set<std::wstring>& availableAcpAgents,
-                                    const std::unordered_set<std::wstring>& availableDelegates);
-        void RequestWslAgentSourceDiscovery();
         bool IsAgentProfile() const { return !_profile.AgentProfileId().empty(); }
         bool IsManagedAgentProfile() const;
         bool IsAgentProfilePolicyBlocked() const;
@@ -145,8 +135,6 @@ namespace winrt::Microsoft::Terminal::Settings::Editor::implementation
         OBSERVABLE_PROJECTED_SETTING(_profile, AgentProfileModel);
         OBSERVABLE_PROJECTED_SETTING(_profile, AgentProfileArguments);
         OBSERVABLE_PROJECTED_SETTING(_profile, AgentProfileResumeArguments);
-        OBSERVABLE_PROJECTED_SETTING(_profile, AgentPaneBackend);
-        OBSERVABLE_PROJECTED_SETTING(_profile, CommandPaletteAgent);
         OBSERVABLE_PROJECTED_SETTING(_profile, AntialiasingMode);
         OBSERVABLE_PROJECTED_SETTING(_profile.DefaultAppearance(), Opacity);
         OBSERVABLE_PROJECTED_SETTING(_profile.DefaultAppearance(), UseAcrylic);
@@ -185,28 +173,12 @@ namespace winrt::Microsoft::Terminal::Settings::Editor::implementation
         winrt::hstring _lastStartingDirectoryPath;
         Editor::AppearanceViewModel _defaultAppearanceViewModel;
         Windows::UI::Core::CoreDispatcher _dispatcher;
-        Windows::Foundation::Collections::IObservableVector<Editor::AgentEntry> _agentPaneBackendList;
-        Windows::Foundation::Collections::IObservableVector<Editor::AgentEntry> _commandPaletteAgentList;
-        std::unordered_set<std::wstring> _availableHostAcpAgents;
-        std::unordered_set<std::wstring> _availableHostDelegates;
-        std::wstring _availableWslDistro;
-        std::vector<std::wstring> _availableWslAcpAgents;
-        std::vector<std::wstring> _availableWslDelegates;
-        bool _rebuildingAgentBackendLists{ false };
-        uint64_t _wslAgentProbeGeneration{ 0 };
-        bool _wslAgentProbeRequested{ false };
-        bool _wslAgentProbeRunning{ false };
-        bool _wslAgentProbeComplete{ false };
 
         winrt::Windows::UI::Xaml::Thickness _parsedPadding;
 
         void _InitializeCurrentBellSounds();
         void _PrepareModelForBellSoundModification();
         void _MarkDuplicateBellSoundDirectories();
-        void _RebuildAgentBackendLists();
-        void _StartRequestedWslAgentSourceDiscovery();
-        winrt::fire_and_forget _ProbeWslAgentSourcesAsync(std::wstring commandline,
-                                                        uint64_t generation);
         static Windows::Foundation::Collections::IObservableVector<Editor::Font> _MonospaceFontList;
         static Windows::Foundation::Collections::IObservableVector<Editor::Font> _FontList;
 

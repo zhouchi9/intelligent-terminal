@@ -74,7 +74,6 @@ namespace winrt::Microsoft::Terminal::Settings::Editor::implementation
         uint64_t GetHostingWindow() const noexcept;
 
         winrt::Windows::UI::Xaml::Media::Brush BackgroundBrush();
-        void NavigateToAIAgents();
         void SetAgentProfilesIntroductionPresentationGate(const Editor::AgentProfilesIntroductionPresentationGate& gate);
 
         Windows::Foundation::Collections::IObservableVector<IInspectable> Breadcrumbs() noexcept;
@@ -127,8 +126,6 @@ namespace winrt::Microsoft::Terminal::Settings::Editor::implementation
 
         void _UpdateBackgroundForMica();
         void _MoveXamlParsedNavItemsIntoItemSource();
-        void _ApplyHostAgentAvailability(const Editor::ProfileViewModel& profile);
-        safe_void_coroutine _ProbeHostAgentAvailabilityAsync();
 
         safe_void_coroutine _UpdateSearchIndex();
 
@@ -147,8 +144,6 @@ namespace winrt::Microsoft::Terminal::Settings::Editor::implementation
         Windows::UI::Xaml::Data::INotifyPropertyChanged::PropertyChanged_revoker _ntmViewModelChangedRevoker;
         Windows::UI::Xaml::Data::INotifyPropertyChanged::PropertyChanged_revoker _extensionsViewModelChangedRevoker;
 
-        std::unordered_set<std::wstring> _availableHostAcpAgents;
-        std::unordered_set<std::wstring> _availableHostDelegates;
         Windows::UI::Xaml::DispatcherTimer _agentProfilesIntroductionTimer{ nullptr };
         Windows::UI::Xaml::FrameworkElement::LayoutUpdated_revoker _agentProfilesIntroductionLayoutRevoker;
         Windows::UI::Xaml::Media::CompositionTarget::Rendering_revoker _agentProfilesIntroductionRenderingRevoker;

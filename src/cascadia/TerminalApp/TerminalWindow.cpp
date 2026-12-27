@@ -632,7 +632,6 @@ namespace winrt::TerminalApp::implementation
     // - a point containing the requested dimensions in pixels.
     winrt::Windows::Foundation::Size TerminalWindow::GetLaunchDimensions(uint32_t dpi)
     {
-        _shouldConstrainFreLaunchToWorkArea = false;
         winrt::Windows::Foundation::Size proposedSize{};
         bool hasPersistedSize{ false };
 
@@ -709,25 +708,6 @@ namespace winrt::TerminalApp::implementation
                                                               commandlineSize.height);
         }
 
-        const bool freRequired = IsFreRequired();
-        const bool isDefaultLaunchMode = GetLaunchMode() == LaunchMode::DefaultMode;
-        if (ShouldUseFreDefaultWindowSize(freRequired,
-                                          hasExplicitSize,
-                                          hasPersistedSize,
-                                          hasStartupKeptSize,
-                                          hasContentBounds,
-                                          isDefaultLaunchMode))
-        {
-            _shouldConstrainFreLaunchToWorkArea = true;
-            const auto includeHostedTitlebar = _settings.GlobalSettings().ShowTabsInTitlebar() && !focusMode;
-            const auto freSize = ResolveFreDefaultWindowSize(scale, includeHostedTitlebar);
-            return {
-                static_cast<float>(freSize.width),
-                static_cast<float>(freSize.height),
-            };
-        }
-
-        // GH#2061 - If the global setting "Always show tab bar" is
         // set or if "Show tabs in title bar" is set, then we'll need to add
         // the height of the tab bar here.
         if (_settings.GlobalSettings().ShowTabsInTitlebar() && !focusMode)
@@ -763,10 +743,6 @@ namespace winrt::TerminalApp::implementation
         return proposedSize;
     }
 
-    bool TerminalWindow::IsFreRequired() const noexcept
-    {
-        return !ApplicationState::SharedInstance().AgentFreCompleted();
-    }
 
     // Method Description:
     // - Get the launch mode in json settings file. Now there

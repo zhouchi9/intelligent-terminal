@@ -34,8 +34,6 @@ namespace winrt::Microsoft::Terminal::Settings::Editor::implementation
         _weakWindowRoot = args.WindowRoot();
         if (!winrt::get_self<ProfileViewModel>(_Profile)->IsAgentProfile())
         {
-            FindName(L"AgentPaneBackend");
-            FindName(L"CommandPaletteAgent");
             FindName(L"Elevate");
         }
         BringIntoViewWhenLoaded(args.ElementToFocus());
@@ -77,11 +75,6 @@ namespace winrt::Microsoft::Terminal::Settings::Editor::implementation
     void Profiles_Base::OnNavigatedFrom(const NavigationEventArgs& /*e*/)
     {
         _ViewModelChangedRevoker.revoke();
-    }
-
-    void Profiles_Base::AgentSource_DropDownOpened(const IInspectable&, const IInspectable&)
-    {
-        winrt::get_self<ProfileViewModel>(_Profile)->RequestWslAgentSourceDiscovery();
     }
 
     void Profiles_Base::Appearance_Click(const IInspectable& /*sender*/, const RoutedEventArgs& /*args*/)

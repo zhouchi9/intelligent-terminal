@@ -18,15 +18,6 @@
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="CommonResources.xaml" />
             </ResourceDictionary.MergedDictionaries>
-            <DataTemplate x:Key="ProfileAgentEntryTemplate"
-                          x:DataType="local:AgentEntry">
-                <TextBlock Text="{x:Bind DisplayLabel}" />
-            </DataTemplate>
-            <DataTemplate x:Key="ProfileAgentHeaderTemplate"
-                          x:DataType="local:AgentEntry">
-                <TextBlock Text="{x:Bind DisplayLabel}"
-                           TextWrapping="Wrap" />
-            </DataTemplate>
         </ResourceDictionary>
     </Page.Resources>
 
@@ -145,42 +136,6 @@
                                   IsChecked="{x:Bind Profile.UseParentProcessDirectory, Mode=TwoWay}" />
                     </StackPanel>
                 </StackPanel>
-            </local:SettingContainer>
-
-            <!--  Agent pane backend  -->
-            <local:SettingContainer x:Name="AgentPaneBackend"
-                                    x:Uid="Profile_AgentPaneBackend"
-                                    x:Load="false"
-                                    ClearSettingValue="{x:Bind Profile.ClearAgentPaneBackend}"
-                                    CurrentValue="{x:Bind Profile.CurrentAgentPaneBackend, Mode=OneWay}"
-                                    CurrentValueAccessibleName="{x:Bind Profile.CurrentAgentPaneBackend.DisplayLabel, Mode=OneWay}"
-                                    CurrentValueTemplate="{StaticResource ProfileAgentHeaderTemplate}"
-                                    HasSettingValue="{x:Bind Profile.HasAgentPaneBackend, Mode=OneWay}"
-                                    SettingOverrideSource="{x:Bind Profile.AgentPaneBackendOverrideSource, Mode=OneWay}"
-                                    Style="{StaticResource ExpanderSettingContainerStyleWithComplexPreview}">
-                <ComboBox DropDownOpened="AgentSource_DropDownOpened"
-                          ItemTemplate="{StaticResource ProfileAgentEntryTemplate}"
-                          ItemsSource="{x:Bind Profile.AgentPaneBackendList, Mode=OneWay}"
-                          SelectedItem="{x:Bind Profile.CurrentAgentPaneBackend, Mode=TwoWay}"
-                          Style="{StaticResource ComboBoxSettingStyle}" />
-            </local:SettingContainer>
-
-            <!--  Command palette agent  -->
-            <local:SettingContainer x:Name="CommandPaletteAgent"
-                                    x:Uid="Profile_CommandPaletteAgent"
-                                    x:Load="false"
-                                    ClearSettingValue="{x:Bind Profile.ClearCommandPaletteAgent}"
-                                    CurrentValue="{x:Bind Profile.CurrentCommandPaletteAgent, Mode=OneWay}"
-                                    CurrentValueAccessibleName="{x:Bind Profile.CurrentCommandPaletteAgent.DisplayLabel, Mode=OneWay}"
-                                    CurrentValueTemplate="{StaticResource ProfileAgentHeaderTemplate}"
-                                    HasSettingValue="{x:Bind Profile.HasCommandPaletteAgent, Mode=OneWay}"
-                                    SettingOverrideSource="{x:Bind Profile.CommandPaletteAgentOverrideSource, Mode=OneWay}"
-                                    Style="{StaticResource ExpanderSettingContainerStyleWithComplexPreview}">
-                <ComboBox DropDownOpened="AgentSource_DropDownOpened"
-                          ItemTemplate="{StaticResource ProfileAgentEntryTemplate}"
-                          ItemsSource="{x:Bind Profile.CommandPaletteAgentList, Mode=OneWay}"
-                          SelectedItem="{x:Bind Profile.CurrentCommandPaletteAgent, Mode=TwoWay}"
-                          Style="{StaticResource ComboBoxSettingStyle}" />
             </local:SettingContainer>
 
             <!--  Icon  -->

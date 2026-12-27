@@ -80,53 +80,6 @@ namespace TestHostApp
             return;
         }
 
-        if (_IsAccessibilitySurface(e->Arguments, L"--accessibility-page=fre"))
-        {
-            _PrepareAccessibilityWindow(L"Accessibility Test Host - FRE");
-            const auto settings = Microsoft::Terminal::Settings::Model::CascadiaSettings::LoadDefaults();
-            const auto overlay = ref new TerminalApp::FreOverlay();
-            overlay->Initialize(settings);
-            Windows::UI::Xaml::Window::Current->Content = overlay;
-            Windows::UI::Xaml::Window::Current->Activate();
-            return;
-        }
-
-        if (_IsAccessibilitySurface(e->Arguments, L"--accessibility-page=agents"))
-        {
-            _PrepareAccessibilityWindow(L"Accessibility Test Host - Agents settings");
-            const auto frame = ref new Windows::UI::Xaml::Controls::Frame();
-            Windows::UI::Xaml::Window::Current->Content = frame;
-            Windows::UI::Xaml::Window::Current->Activate();
-            frame->Dispatcher->RunAsync(
-                Windows::UI::Core::CoreDispatcherPriority::Normal,
-                ref new Windows::UI::Core::DispatchedHandler([frame]() {
-                    try
-                    {
-                        const auto settings = Microsoft::Terminal::Settings::Model::CascadiaSettings::LoadDefaults();
-                        const auto viewModel = ref new Microsoft::Terminal::Settings::Editor::AIAgentsViewModel(settings->GlobalSettings);
-                        const auto args = ref new Microsoft::Terminal::Settings::Editor::NavigateToPageArgs(viewModel, nullptr, L"");
-                        if (!frame->Navigate(
-                                Windows::UI::Xaml::Interop::TypeName(Microsoft::Terminal::Settings::Editor::AIAgents::typeid),
-                                args))
-                        {
-                            throw ref new Platform::FailureException(L"Settings Agents navigation failed.");
-                        }
-                        const auto page = safe_cast<Microsoft::Terminal::Settings::Editor::AIAgents^>(frame->Content);
-                        page->ShowDialogRequested += ref new Windows::Foundation::TypedEventHandler<Platform::Object^, Windows::UI::Xaml::Controls::ContentDialog^>(
-                            [frame](Platform::Object^, Windows::UI::Xaml::Controls::ContentDialog^ dialog) {
-                                dialog->XamlRoot = frame->XamlRoot;
-                                dialog->RequestedTheme = frame->RequestedTheme;
-                                dialog->ShowAsync();
-                            });
-                    }
-                    catch (Platform::Exception ^ error)
-                    {
-                        _ShowAccessibilityStartupError(error);
-                    }
-                }));
-            return;
-        }
-
         Windows::UI::Xaml::Window::Current->Activate();
         Microsoft::VisualStudio::TestPlatform::TestExecutor::WinRTCore::UnitTestClient::Run(e->Arguments);
     }

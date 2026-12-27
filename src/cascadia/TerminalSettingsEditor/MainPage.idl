@@ -65,7 +65,6 @@ namespace Microsoft.Terminal.Settings.Editor
 
         Windows.UI.Xaml.Media.Brush BackgroundBrush { get; };
 
-        void NavigateToAIAgents();
 
         void SetAgentProfilesIntroductionPresentationGate(AgentProfilesIntroductionPresentationGate gate);
         event Windows.Foundation.TypedEventHandler<Object, Windows.UI.Xaml.Controls.ContentDialog> ShowDialogRequested;

@@ -319,8 +319,8 @@ void AppHost::Initialize()
     TerminalTrySetAutoCompleteAnimationsWhenOccluded(static_cast<::IUnknown*>(winrt::get_abi(_windowLogic.GetRoot())), true);
 
     _window->SetSnapDimensionCallback([this](auto&& PH1, auto&& PH2) { return _windowLogic.CalcSnappedDimension(std::forward<decltype(PH1)>(PH1), std::forward<decltype(PH2)>(PH2)); });
-    _window->SetWorkAreaConstraintCallback([this]() { return _windowLogic.IsFreRequired(); });
-    _window->SetResizeLockCallback([this]() { return _windowLogic.IsFreRequired(); });
+    _window->SetWorkAreaConstraintCallback([this]() { return false; });
+    _window->SetResizeLockCallback([this]() { return false; });
 
     // Create a throttled function for updating the window state, to match the
     // one requested by the pty. A 200ms delay was chosen because it's the
@@ -663,7 +663,7 @@ void AppHost::_initialResizeAndRepositionWindow(const HWND hwnd, til::rect propo
     }
 
     auto initialSize = _windowLogic.GetLaunchDimensions(dpix);
-    const auto constrainFreLaunchToWorkArea = _windowLogic.ShouldConstrainFreLaunchToWorkArea();
+    constexpr bool constrainFreLaunchToWorkArea = false;
 
     const auto islandWidth = Utils::ClampToShortMax(lrintf(initialSize.Width), 1);
     const auto islandHeight = Utils::ClampToShortMax(lrintf(initialSize.Height), 1);
@@ -1239,11 +1239,6 @@ void AppHost::_ShowWindowChanged(const winrt::Windows::Foundation::IInspectable&
 void AppHost::_WindowSizeChanged(const winrt::Windows::Foundation::IInspectable& /*sender*/,
                                  const winrt::Microsoft::Terminal::Control::WindowSizeChangedEventArgs& args)
 {
-    if (_windowLogic.IsFreRequired())
-    {
-        return;
-    }
-
     _resizeWindow(_window->GetHandle(), { args.Width(), args.Height() });
 }
 

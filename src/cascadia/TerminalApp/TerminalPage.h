@@ -507,8 +507,6 @@ namespace winrt::TerminalApp::implementation
         // Deferred startup state — when FRE is active, tab creation is
         // postponed until FRE completes so ConptyConnection picks up
         // PATH changes from winget installs.
-        std::vector<Microsoft::Terminal::Settings::Model::ActionAndArgs> _deferredStartupActions;
-        winrt::Microsoft::Terminal::TerminalConnection::ITerminalConnection _deferredStartupConnection{ nullptr };
 
         std::shared_ptr<Toast> _windowIdToast{ nullptr };
         std::shared_ptr<Toast> _actionSavedToast{ nullptr };
@@ -719,7 +717,6 @@ namespace winrt::TerminalApp::implementation
         bool _startupStructureSettleQueued{ false };
         bool _pendingFreEnsureAgentPaneVisible{ false };
         bool _pendingFreAutoInstallCopilot{ false };
-        bool _freChromeVisible{ true };
         winrt::hstring _freAutoInstallTargetTabId;
         // Tabs that skipped their own pre-warm because a replay was in flight.
         // Drained when the outermost replay finishes. Recording the tabs —
@@ -1602,10 +1599,6 @@ namespace winrt::TerminalApp::implementation
         static winrt::hstring _AgentPanePositionToContentPosition(const winrt::hstring& position);
 
         // First-run experience
-        bool _IsFreRequired() const;
-        void _SetFreChromeVisible(bool visible);
-        void _ShowFreOverlay();
-        void _OnFreCompleted(const winrt::TerminalApp::FreOverlay& sender, const winrt::Windows::Foundation::IInspectable& args);
 
         void _Find(const Tab& tab);
 
