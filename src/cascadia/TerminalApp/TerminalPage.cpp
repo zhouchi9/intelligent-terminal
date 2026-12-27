@@ -6308,6 +6308,9 @@ namespace winrt::TerminalApp::implementation
     void TerminalPage::_UpdateRailOnRightFlag()
     {
         _railOnRight = _RailOnRight();
+        // agentrail sidebar-side: notify the window titlebar (and any other
+        // listeners) that the rail edge changed.
+        SetRailSide.raise(*this, _railOnRight);
     }
 
     void TerminalPage::_SetVerticalRailColumnWidth(const double width)
@@ -6336,6 +6339,9 @@ namespace winrt::TerminalApp::implementation
             _verticalRailWidth = std::clamp(persistedWidth, railMin, railMax);
         }
         _SetVerticalRailColumnWidth(_verticalRailWidth);
+        // agentrail sidebar-side: sync the chrome's mirrored readout fallback
+        // before anything builds or hosts the chrome.
+        winrt::get_self<implementation::TabRowControl>(_tabRow)->SetRailSide(_railOnRight);
         const uint32_t railColumn = _railOnRight ? 1 : 0;
         const uint32_t contentColumn = _railOnRight ? 0 : 1;
 
@@ -6394,6 +6400,10 @@ namespace winrt::TerminalApp::implementation
                 << L" vContent=" << (winrt::get_self<implementation::TabRowControl>(_tabRow)->VerticalTitleBarContent() ? 1 : 0)
                 << L"\n";
         }
+        // agentrail sidebar-side: the titlebar host subscribes during window
+        // construction, but the page may raise its first side notice before
+        // that; re-announce here so the hosted titlebar is always in sync.
+        SetRailSide.raise(*this, _railOnRight);
         SessionToggleButton().Visibility(_isVerticalLayout ? Visibility::Collapsed : Visibility::Visible);
         _tabStrip.TopChromeContent(nullptr);
         if (_hasTitlebarHost)

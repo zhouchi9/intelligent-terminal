@@ -40,12 +40,16 @@ namespace winrt::TerminalApp::implementation
         void SidebarToggleKeyChordText(const winrt::hstring& value);
         void SetVerticalRailState(bool visible, bool collapsed, double width);
         void SetActiveTabTitle(const winrt::hstring& title);
+        // agentrail sidebar-side: which edge the rail chrome strip sits on.
+        void SetRailSide(bool railOnRight);
         til::typed_event<TerminalApp::TabRowControl, winrt::Windows::Foundation::IInspectable> RailCollapseRequested;
 
     private:
         bool _showElevationShield{ false };
         bool _isVerticalLayout{ false };
         bool _isVerticalRailCollapsed{ false };
+        // agentrail sidebar-side: mirrored placement for the readout fallback.
+        bool _railOnRight{ false };
         winrt::hstring _sidebarToggleKeyChordText;
         winrt::Windows::UI::Xaml::UIElement _verticalTitleBarContent{ nullptr };
         winrt::Windows::UI::Xaml::UIElement _verticalExpandedChrome{ nullptr };

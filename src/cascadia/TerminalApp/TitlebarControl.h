@@ -20,6 +20,10 @@ namespace winrt::TerminalApp::implementation
         // agentrail Task 4: adopt a chrome-owned title readout into col1.
         void HostExternalTitleText(const winrt::Windows::UI::Xaml::FrameworkElement& content);
 
+        // agentrail sidebar-side: reflow for a right-hand rail (the readout
+        // and drag bar move to the left of the hosted chrome column).
+        void SetRailSide(bool railOnRight);
+
         bool Focused();
         void Focused(bool focused);
 
@@ -61,6 +65,9 @@ namespace winrt::TerminalApp::implementation
                                    const winrt::Windows::UI::Xaml::RoutedEventArgs& args);
         void _AdoptPendingTitle();
         void _RestoreAdoptedTitle();
+        // agentrail sidebar-side: place the adopted readout per current side.
+        void _PlaceAdoptedReadout();
+        bool _railOnRight{ false };
         static winrt::Windows::UI::Xaml::Controls::TextBlock _FindTaggedTitleText(const winrt::Windows::UI::Xaml::DependencyObject& root);
     };
 }

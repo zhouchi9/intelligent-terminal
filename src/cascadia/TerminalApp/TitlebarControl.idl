@@ -29,6 +29,10 @@ namespace TerminalApp
         // remaining titlebar width and trims only at the caption area.
         void HostExternalTitleText(Windows.UI.Xaml.FrameworkElement content);
 
+        // agentrail sidebar-side: reflow the titlebar for a right-hand rail
+        // (readout/drag star column moves left of the chrome column).
+        void SetRailSide(Boolean railOnRight);
+
         void HoverButton(CaptionButton button);
         void PressButton(CaptionButton button);
         void ClickButton(CaptionButton button);

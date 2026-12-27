@@ -206,6 +206,7 @@ void AppHost::Initialize()
         // This has to be done _before_ App::Create, as the app might set the
         // content in Create.
         _windowLogic.SetTitleBarContent({ this, &AppHost::_UpdateTitleBarContent });
+        _windowLogic.SetRailSide({ this, &AppHost::_UpdateRailSide });
     }
 
     // These call APIs that are reentrant on the window message loop. If
@@ -779,6 +780,15 @@ void AppHost::_UpdateTitleBarContent(const winrt::Windows::Foundation::IInspecta
     }
 
     _updateTheme();
+}
+
+void AppHost::_UpdateRailSide(const winrt::Windows::Foundation::IInspectable&, const bool railOnRight)
+{
+    if (_useNonClientArea)
+    {
+        auto nonClientWindow{ static_cast<NonClientIslandWindow*>(_window.get()) };
+        nonClientWindow->SetRailSide(railOnRight);
+    }
 }
 
 // Method Description:

@@ -211,7 +211,8 @@ namespace winrt::TerminalApp::implementation
         _verticalActiveTabTitle.FontSize(12);
         _verticalActiveTabTitle.FontWeight(FontWeights::Normal());
         _verticalActiveTabTitle.VerticalAlignment(WUX::VerticalAlignment::Center);
-        _verticalActiveTabTitle.Margin(WUX::Thickness{ 12, 0, -2000, 0 });
+        _verticalActiveTabTitle.Margin(_railOnRight ? WUX::Thickness{ -2000, 0, 12, 0 } :
+                                                       WUX::Thickness{ 12, 0, -2000, 0 });
         _verticalActiveTabTitle.TextTrimming(WUX::TextTrimming::CharacterEllipsis);
         _verticalActiveTabTitle.IsHitTestVisible(false);
         _verticalActiveTabTitle.Visibility(WUX::Visibility::Collapsed);
@@ -386,6 +387,24 @@ namespace winrt::TerminalApp::implementation
         {
             _verticalActiveTabTitle.Text(title);
             _verticalActiveTabTitle.Visibility(WUX::Visibility::Visible);
+        }
+    }
+
+    void TabRowControl::SetRailSide(const bool railOnRight)
+    {
+        if (_railOnRight == railOnRight)
+        {
+            return;
+        }
+        _railOnRight = railOnRight;
+        // The chrome's internal order stays fixed (toggle at the strip's left
+        // edge, new-tab at its right edge); only the readout fallback's bleed
+        // direction mirrors, so the un-hosted title flows toward the window
+        // center instead of off the far edge.
+        if (_verticalActiveTabTitle)
+        {
+            _verticalActiveTabTitle.Margin(railOnRight ? WUX::Thickness{ -2000, 0, 12, 0 } :
+                                                         WUX::Thickness{ 12, 0, -2000, 0 });
         }
     }
 

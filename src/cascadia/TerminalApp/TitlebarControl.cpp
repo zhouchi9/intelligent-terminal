@@ -205,7 +205,40 @@ namespace winrt::TerminalApp::implementation
         text.VerticalAlignment(winrt::Windows::UI::Xaml::VerticalAlignment::Center);
         Children().Append(text);
         _adoptedTitle = text;
+        // agentrail sidebar-side: place per the current rail side (col1/right
+        // margin in the default left-rail layout; col0/left margin when the
+        // rail sits on the right).
+        _PlaceAdoptedReadout();
         log << L"ADOPTED\n";
+    }
+
+    void TitlebarControl::SetRailSide(const bool railOnRight)
+    {
+        if (_railOnRight == railOnRight)
+        {
+            return;
+        }
+        _railOnRight = railOnRight;
+        // Reflow: left rail  = [Auto chrome][* readout/drag][Auto captions]
+        //         right rail = [* readout/drag][Auto chrome][Auto captions]
+        const auto starLength = GridLengthHelper::FromValueAndType(1, GridUnitType::Star);
+        const auto autoLength = GridLengthHelper::Auto();
+        auto definitions = ColumnDefinitions();
+        definitions.GetAt(0).Width(railOnRight ? starLength : autoLength);
+        definitions.GetAt(1).Width(railOnRight ? autoLength : starLength);
+        Controls::Grid::SetColumn(ContentRoot(), railOnRight ? 1 : 0);
+        Controls::Grid::SetColumn(DragBar(), railOnRight ? 0 : 1);
+        _PlaceAdoptedReadout();
+    }
+
+    void TitlebarControl::_PlaceAdoptedReadout()
+    {
+        if (!_adoptedTitle)
+        {
+            return;
+        }
+        Controls::Grid::SetColumn(_adoptedTitle, _railOnRight ? 0 : 1);
+        _adoptedTitle.Margin(_railOnRight ? Thickness{ 0, 0, 8, 0 } : Thickness{ 8, 0, 0, 0 });
     }
 
     void TitlebarControl::_RestoreAdoptedTitle()
