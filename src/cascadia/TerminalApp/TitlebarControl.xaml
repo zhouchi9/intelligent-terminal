@@ -50,6 +50,7 @@
             SetVerticalChromeButtonsVisible.
         -->
         <Button x:Name="RailSideButton"
+                Visibility="Collapsed"
                 Height="40"
                 Width="44"
                 Padding="0"
@@ -63,6 +64,7 @@
                 Click="RailSide_Click"
                 ToolTipService.ToolTip="侧栏换边" />
         <Button x:Name="RailCollapseButton"
+                Visibility="Collapsed"
                 Height="40"
                 Width="44"
                 Padding="0"

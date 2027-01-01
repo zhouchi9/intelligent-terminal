@@ -58,7 +58,7 @@ Set-StrictMode -Version Latest
 
 $PackageFamilyName = 'IntelligentTerminal_rd9vj3e6a2mbr'
 $PackageIdentityName = 'AgentRail'
-$PackageIdentityPublisher = 'CN=Intelligent Terminal Dev'
+$PackageIdentityPublisher = 'CN=AgentRail Dev'
 $ApplicationId = 'App'
 
 function Test-PathWithinDirectory {

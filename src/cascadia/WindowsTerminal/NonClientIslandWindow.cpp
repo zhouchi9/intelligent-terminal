@@ -351,10 +351,6 @@ try
             }
             return r;
         }();
-        {
-            std::wofstream log{ L"C:\\Users\\zhouchi\\AppData\\Local\\Temp\\agentrail-titlebar.log", std::ios_base::app };
-            log << L"RESIZE-DRAGBAR hole=" << (chromeRect.empty() ? 0 : 1) << L" rect=" << chromeRect.left << L"," << chromeRect.top << L" " << chromeRect.width() << L"x" << chromeRect.height() << L"\n";
-        }
         if (!chromeRect.empty())
         {
             if (!region)
@@ -494,28 +490,19 @@ void NonClientIslandWindow::SetTitlebarContent(winrt::Windows::UI::Xaml::UIEleme
     // event: at this point the island can still be unloaded and the chrome
     // disconnected, and touching a disconnected XAML tree crashes.
     {
-        std::wofstream log{ L"C:\\Users\\zhouchi\\AppData\\Local\\Temp\\agentrail-titlebar.log", std::ios_base::app };
         try
         {
             if (content)
             {
                 _titlebar.HostExternalTitleText(content.try_as<winrt::Windows::UI::Xaml::FrameworkElement>());
-                log << L"HOST-QUEUED content=" << winrt::get_class_name(content).c_str();
-            }
-            else
-            {
-                log << L"content=null";
             }
         }
-        catch (const winrt::hresult_error& e)
+        catch (const winrt::hresult_error&)
         {
-            log << L"EXCEPTION " << winrt::to_hstring(e.code().value).c_str() << L" " << e.message().c_str();
         }
         catch (...)
         {
-            log << L"EXCEPTION unknown";
         }
-        log << L"\n";
     }
 
     // GH#4288 - add a SizeChanged handler to this content. It's possible that

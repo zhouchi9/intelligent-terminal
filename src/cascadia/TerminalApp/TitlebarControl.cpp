@@ -96,7 +96,6 @@ namespace winrt::TerminalApp::implementation
         {
             return;
         }
-        std::wofstream log{ L"C:\\Users\\zhouchi\\AppData\\Local\\Temp\\agentrail-titlebar.log", std::ios_base::app };
         // The hosted chrome can still be DISCONNECTED here (the titlebar island
         // may not have loaded yet), and walking a disconnected XAML tree is
         // unsafe. Queue the content; walk + adopt when it enters a live tree.
@@ -106,7 +105,6 @@ namespace winrt::TerminalApp::implementation
             content.Loaded(_pendingAdoptLoadedToken);
         }
         _pendingAdoptLoadedToken = content.Loaded({ get_weak(), &TitlebarControl::_PendingContentLoaded });
-        log << L"ADOPT-WAIT-LOADED\n";
     }
 
     void TitlebarControl::_PendingContentLoaded(const winrt::Windows::Foundation::IInspectable& sender,
@@ -158,7 +156,6 @@ namespace winrt::TerminalApp::implementation
         {
             return;
         }
-        std::wofstream log{ L"C:\\Users\\zhouchi\\AppData\\Local\\Temp\\agentrail-titlebar.log", std::ios_base::app };
         const auto text = _FindTaggedTitleText(content);
         if (!text)
         {
@@ -167,10 +164,6 @@ namespace winrt::TerminalApp::implementation
             if (_adoptedTitle)
             {
                 _RestoreAdoptedTitle();
-            }
-            else
-            {
-                log << L"ADOPT-NOT-FOUND\n";
             }
             return;
         }
@@ -205,8 +198,6 @@ namespace winrt::TerminalApp::implementation
         }
         if (!detached)
         {
-            log << L"ADOPT-ABORT could-not-detach parent="
-                << (text.Parent() ? winrt::get_class_name(text.Parent()).c_str() : L"null") << L"\n";
             return;
         }
         winrt::Windows::UI::Xaml::Controls::Grid::SetColumn(text, 1);
@@ -218,7 +209,6 @@ namespace winrt::TerminalApp::implementation
         // margin in the default left-rail layout; col0/left margin when the
         // rail sits on the right).
         _PlaceAdoptedReadout();
-        log << L"ADOPTED\n";
     }
 
     void TitlebarControl::SetRailSide(const bool railOnRight)
@@ -253,13 +243,16 @@ namespace winrt::TerminalApp::implementation
     void TitlebarControl::SetVerticalChromeButtonsVisible(const bool visible)
     {
         const auto visibility = visible ? Visibility::Visible : Visibility::Collapsed;
+        // agentrail: the ⇄ and ≡ chrome buttons are retired — the rail side is
+        // fixed to the left. Keep them permanently collapsed; only the
+        // secondary-terminal toggle follows the layout.
         if (RailSideButton())
         {
-            RailSideButton().Visibility(visibility);
+            RailSideButton().Visibility(Visibility::Collapsed);
         }
         if (RailCollapseButton())
         {
-            RailCollapseButton().Visibility(visibility);
+            RailCollapseButton().Visibility(Visibility::Collapsed);
         }
         if (SecondaryToggleButton())
         {
@@ -269,23 +262,32 @@ namespace winrt::TerminalApp::implementation
 
     winrt::Windows::Foundation::Rect TitlebarControl::ChromeButtonsRect()
     {
-        // Bounds of the ⇄/◧/▭ group relative to this control, spanning from
-        // the left edge of RailSideButton to the right edge of
-        // SecondaryToggleButton. Empty when the buttons are hidden
-        // (horizontal layout) so the window can skip the drag-region hole.
+        // Bounds of the visible chrome buttons relative to this control,
+        // spanning from the first visible chrome button to the right edge of
+        // SecondaryToggleButton. The ⇄/≡ buttons are retired (always
+        // collapsed), so the span usually starts at SecondaryToggleButton
+        // itself. Empty when no chrome button is visible (horizontal layout)
+        // so the window can skip the drag-region hole.
         // MinMaxCloseControl stays covered by the drag bar so Snap Layouts
         // (HTMAXBUTTON) keep working.
         try
         {
-            const auto first = RailSideButton();
             const auto last = SecondaryToggleButton();
-            if (!first || !last || first.Visibility() != Visibility::Visible || last.Visibility() != Visibility::Visible || first.ActualWidth() <= 0)
+            if (!last || last.Visibility() != Visibility::Visible || last.ActualWidth() <= 0)
             {
-                std::wofstream log{ L"C:\\Users\\zhouchi\\AppData\\Local\\Temp\\agentrail-titlebar.log", std::ios_base::app };
-                log << L"CHROME-RECT empty vis=" << (first ? (first.Visibility() == Visibility::Visible ? 1 : 0) : -1)
-                    << L" w=" << (first ? first.ActualWidth() : -1.0) << L"\n";
                 return {};
             }
+            const auto first = [&]() {
+                if (RailSideButton() && RailSideButton().Visibility() == Visibility::Visible)
+                {
+                    return RailSideButton();
+                }
+                if (RailCollapseButton() && RailCollapseButton().Visibility() == Visibility::Visible)
+                {
+                    return RailCollapseButton();
+                }
+                return last;
+            }();
             const auto topLeft = first.TransformToVisual(*this).TransformPoint(winrt::Windows::Foundation::Point{ 0.0f, 0.0f });
             const auto bottomRight = last.TransformToVisual(*this).TransformPoint(winrt::Windows::Foundation::Point{ static_cast<float>(last.ActualWidth()), static_cast<float>(last.ActualHeight()) });
             const winrt::Windows::Foundation::Rect rect{
@@ -294,36 +296,26 @@ namespace winrt::TerminalApp::implementation
                 bottomRight.X - topLeft.X,
                 bottomRight.Y - topLeft.Y
             };
-            std::wofstream log{ L"C:\\Users\\zhouchi\\AppData\\Local\\Temp\\agentrail-titlebar.log", std::ios_base::app };
-            log << L"CHROME-RECT " << rect.X << L"," << rect.Y << L" " << rect.Width << L"x" << rect.Height << L"\n";
             return rect;
         }
         catch (...)
         {
-            std::wofstream log{ L"C:\\Users\\zhouchi\\AppData\\Local\\Temp\\agentrail-titlebar.log", std::ios_base::app };
-            log << L"CHROME-RECT exception\n";
             return {};
         }
     }
 
     void TitlebarControl::RailSide_Click(const winrt::Windows::Foundation::IInspectable&, const winrt::Windows::UI::Xaml::RoutedEventArgs&)
     {
-        std::wofstream log{ L"C:\\Users\\zhouchi\\AppData\\Local\\Temp\\agentrail-titlebar.log", std::ios_base::app };
-        log << L"RAILSIDE-CLICK\n";
         RailSideRequested.raise(*this, nullptr);
     }
 
     void TitlebarControl::RailCollapse_Click(const winrt::Windows::Foundation::IInspectable&, const winrt::Windows::UI::Xaml::RoutedEventArgs&)
     {
-        std::wofstream log{ L"C:\\Users\\zhouchi\\AppData\\Local\\Temp\\agentrail-titlebar.log", std::ios_base::app };
-        log << L"RAILCOLLAPSE-CLICK\n";
         RailCollapseRequested.raise(*this, nullptr);
     }
 
     void TitlebarControl::SecondaryToggle_Click(const winrt::Windows::Foundation::IInspectable&, const winrt::Windows::UI::Xaml::RoutedEventArgs&)
     {
-        std::wofstream log{ L"C:\\Users\\zhouchi\\AppData\\Local\\Temp\\agentrail-titlebar.log", std::ios_base::app };
-        log << L"SECTOGGLE-CLICK\n";
         SecondaryToggleRequested.raise(*this, nullptr);
     }
 
@@ -341,7 +333,6 @@ namespace winrt::TerminalApp::implementation
     {
         const auto text = _adoptedTitle;
         _adoptedTitle = { nullptr };
-        std::wofstream log{ L"C:\\Users\\zhouchi\\AppData\\Local\\Temp\\agentrail-titlebar.log", std::ios_base::app };
         if (!text)
         {
             return;
@@ -356,11 +347,6 @@ namespace winrt::TerminalApp::implementation
         {
             const auto index = std::min(_adoptedOriginalIndex, _adoptedOriginalParent.Children().Size());
             _adoptedOriginalParent.Children().InsertAt(index, text);
-            log << L"RESTORED\n";
-        }
-        else
-        {
-            log << L"RESTORE-ABORT no-original-parent\n";
         }
         _adoptedOriginalParent = { nullptr };
         _adoptedOriginalIndex = 0;
