@@ -67,4 +67,4 @@
 .github/actions/spelling/expect/expect.txt text eol=lf
 
 
-.github/workflows/*.lock.yml linguist-generated=true
+.github/workflows/*.lock.yml linguist-generated=true_build_msix_x64.cmd text eol=crlf
