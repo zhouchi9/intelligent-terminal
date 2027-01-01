@@ -39,6 +39,17 @@ rem files from the package.
 if exist "src\cascadia\CascadiaPackage\obj\x64\Release" rmdir /s /q "src\cascadia\CascadiaPackage\obj\x64\Release"
 if exist "src\cascadia\CascadiaPackage\bin\x64\Release\AppX" rmdir /s /q "src\cascadia\CascadiaPackage\bin\x64\Release\AppX"
 
+rem Build the OpenConsole proxy first. TerminalConnection compiles
+rem CTerminalHandoff.cpp against ITerminalHandoff.h, which the MIDL step
+rem of Host.Proxy generates into obj\x64\<Cfg>\OpenConsoleProxy — but
+rem TerminalConnection does not project-reference Host.Proxy, so on a
+rem fresh tree a parallel build can race and fail with error C1083.
+"%MSBUILD%" src\host\proxy\Host.Proxy.vcxproj %COMMON% >> _build_msix_x64.log 2>&1
+if %ERRORLEVEL% NEQ 0 (
+    echo OpenConsole proxy build failed: %ERRORLEVEL%
+    exit /b %ERRORLEVEL%
+)
+
 rem Build Settings Model first. Its winmd is the source-of-truth for the
 rem Profile / Globals WinRT projection. If we don't pin its build ahead
 rem of consumer projects, cppwinrt can scan a stale older winmd elsewhere
